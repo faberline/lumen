@@ -39,6 +39,7 @@ mod certificate_ownership;
 mod checkpoint_aof_failure_recovery;
 mod checkpoint_publication_contract;
 mod ci_coverage_list;
+mod ci_profraw_prune;
 mod ci_select;
 mod cli_client_ksa_token;
 mod cli_convention;
