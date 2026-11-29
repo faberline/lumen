@@ -639,8 +639,8 @@ fn validate_e2e_semantics(sources: &E2eSources) -> Result<(), Finding> {
         r#"echo "E2E_EXPECTED_GIT_SHA=${git_sha}""#,
         "fail-fast: false",
         "suite: ${{ fromJSON(needs.resolve.outputs.suites) }}",
-        "uses: faberline/aw/.github/workflows/gke-test.yml@df50599e6e52e6459d3b40450a02b4333cd5f50c",
-        "aw-ref: df50599e6e52e6459d3b40450a02b4333cd5f50c",
+        "uses: faberline/aw/.github/workflows/gke-test.yml@6a276259484b2473c5a4ac9f46aa5d2fe1093e53",
+        "aw-ref: 6a276259484b2473c5a4ac9f46aa5d2fe1093e53",
         "image: ${{ needs.resolve.outputs.image }}",
         "test-job: k8s/gke-test-job/${{ matrix.suite }}",
         "test-env: ${{ needs.resolve.outputs.test-env }}",
@@ -3324,7 +3324,7 @@ fn gke_deploy_mutations_fail_without_hash_oracle() {
         ),
         (
             "deploy workflow moved",
-            "uses: faberline/aw/.github/workflows/gke-test.yml@df50599e6e52e6459d3b40450a02b4333cd5f50c",
+            "uses: faberline/aw/.github/workflows/gke-test.yml@6a276259484b2473c5a4ac9f46aa5d2fe1093e53",
             "uses: faberline/aw/.github/workflows/gke-test.yml@dev",
         ),
     ] {
