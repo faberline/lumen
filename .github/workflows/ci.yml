@@ -187,7 +187,8 @@ jobs:
       - run: cargo llvm-cov --workspace --all-features --locked --no-report
       - name: Remove profile files that a killed test process left truncated
         shell: bash
-        run: python3 scripts/ci/profraw_prune.py --dir target/llvm-cov-target
+        run: |
+          python3 scripts/ci/profraw_prune.py --dir target/llvm-cov-target --profdata "$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-profdata"
       - run: cargo llvm-cov report --json --summary-only --output-path target/coverage.json
       - uses: faberline/aw/.github/actions/coverage@df50599e6e52e6459d3b40450a02b4333cd5f50c # S8
         with:
