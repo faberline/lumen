@@ -68,3 +68,4 @@ The file column is relative to `crates/lumen/`. CI job names are from `.github/w
 | `write_qps_bench` | `tests/it/write_qps.rs` | `cargo test --release -p lumen --test it -- write_qps:: --ignored --nocapture` | none (run by hand) |
 | `engine_index_qps_probe` | `tests/it/write_qps.rs` | `cargo test --release -p lumen --test it -- write_qps:: --ignored --nocapture` | none (run by hand) |
 | `wal_codec_probe` | `tests/it/write_qps.rs` | `cargo test --release -p lumen --test it -- write_qps:: --ignored --nocapture` | none (run by hand) |
+| `bytes_per_value_report` | `tests/idle_rss_per_value.rs` | `cargo test --release --locked -p lumen --test idle_rss_per_value -- bytes_per_value_report --ignored --nocapture` | none (run by hand) |
