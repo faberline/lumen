@@ -363,6 +363,7 @@ fn text_record_cost_uses_the_borrowed_upper_bound_without_normalized_tokens() {
 
 mod exact_default_ngram;
 
+mod missing;
 mod prepared_text;
 
 #[test]
