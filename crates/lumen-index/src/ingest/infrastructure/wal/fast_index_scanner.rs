@@ -239,7 +239,17 @@ pub(crate) enum FastIndexValue<'a> {
     StringList(FastStringList<'a>),
 }
 
-impl<'a> FastIndexValue<'a> {}
+impl<'a> FastIndexValue<'a> {
+    /// True for an empty list: `Vector { len: 0, .. }` and a `StringList` of 0 values.
+    /// The same rule as `FieldValue::is_missing`.
+    pub(crate) fn is_missing(&self) -> bool {
+        match self {
+            FastIndexValue::Vector { len, .. } => *len == 0,
+            FastIndexValue::StringList(list) => list.len() == 0,
+            FastIndexValue::String(_) | FastIndexValue::Number(_) => false,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FastStringList<'a> {

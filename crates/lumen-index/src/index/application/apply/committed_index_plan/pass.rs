@@ -153,6 +153,10 @@ pub(in crate::index::application::apply) fn plan_with_hashes<V: PlanView>(
                 _kind: kind,
             });
         }
+        // An empty list is a missing value: nothing is planned, the stored value stays.
+        if kind != FieldType::Vector && item.value.is_missing() {
+            continue;
+        }
         let cost = if kind == FieldType::Hash && matches!(item.value, FastIndexValue::String(_)) {
             let Some(value) = hashes.get(&ordinal) else {
                 return Ok(PlanResult::NeedsHash);
