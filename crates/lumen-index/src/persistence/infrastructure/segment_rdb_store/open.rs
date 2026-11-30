@@ -172,6 +172,8 @@ impl SegmentRdbStore {
         let store = Self {
             save_gate: shared_save_gate(&root)?,
             pending_frozen: shared_pending_frozen(&root)?,
+            ledger: Arc::new(Mutex::new(None)),
+            ledger_clock: Arc::new(Mutex::new(super::ledger::system_clock())),
             inventory: shared_inventory(&root)?,
             merge_observer: observer,
             background: shared(&root)?,

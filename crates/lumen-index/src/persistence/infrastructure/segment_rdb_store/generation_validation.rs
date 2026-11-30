@@ -4,6 +4,7 @@
 use crate::persistence::domain::generation_manifest::{
     CollectionCatalog, SegmentGenerationManifest, SegmentReference,
 };
+use crate::persistence::infrastructure::idempotency_ledger_file::LEDGER_FILE;
 use crate::persistence::infrastructure::segment_rdb_store::catalog::validate_catalog_references_with_prior;
 use crate::persistence::infrastructure::segment_rdb_store::delta_integrity::is_inherited_base;
 use crate::persistence::infrastructure::segment_rdb_store::flat_layout::collection_checkpoint_dir_name;
@@ -120,6 +121,12 @@ fn validate_generation_entry(
     if path.file_name().and_then(|name| name.to_str()) == Some(GENERATION_MANIFEST_FILE) {
         if record.legacy || !metadata.is_file() {
             bail!("invalid generation manifest entry: {}", path.display());
+        }
+        return Ok(false);
+    }
+    if path.file_name().and_then(|name| name.to_str()) == Some(LEDGER_FILE) {
+        if record.legacy || !metadata.is_file() {
+            bail!("invalid idempotency ledger entry: {}", path.display());
         }
         return Ok(false);
     }
