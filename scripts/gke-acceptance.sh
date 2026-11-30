@@ -112,15 +112,15 @@ cleanup() {
   set +e
   trap - EXIT
   if [[ -n "$CURRENT_PHASE" ]]; then
-    echo "phase $CURRENT_PHASE failed" | tee -a "$CURRENT_LOG"
+    echo "phase $CURRENT_PHASE failed" >>"$CURRENT_LOG"
   fi
   if [[ "$PROVISIONED" == 1 && "$DESTROYED" == 0 ]]; then
     CURRENT_PHASE="destroy"
     CURRENT_LOG="$EVIDENCE/phase-8-destroy.log"
     if do_destroy >"$CURRENT_LOG" 2>&1; then
-      echo "phase destroy ok" | tee -a "$CURRENT_LOG"
+      echo "phase destroy ok" >>"$CURRENT_LOG"
     else
-      echo "phase destroy failed" | tee -a "$CURRENT_LOG"
+      echo "phase destroy failed" >>"$CURRENT_LOG"
       rc=1
     fi
   fi
@@ -128,9 +128,9 @@ cleanup() {
     CURRENT_PHASE="inventory"
     CURRENT_LOG="$EVIDENCE/phase-9-inventory.log"
     if do_inventory >"$CURRENT_LOG" 2>&1; then
-      echo "phase inventory ok" | tee -a "$CURRENT_LOG"
+      echo "phase inventory ok" >>"$CURRENT_LOG"
     else
-      echo "phase inventory failed" | tee -a "$CURRENT_LOG"
+      echo "phase inventory failed" >>"$CURRENT_LOG"
       rc=1
     fi
     CURRENT_PHASE=""
@@ -162,7 +162,7 @@ run_phase() {  # <number> <name> <function>
   CURRENT_PHASE="$2"
   CURRENT_LOG="$EVIDENCE/phase-$1-$2.log"
   "$3" >"$CURRENT_LOG" 2>&1
-  echo "phase $2 ok" | tee -a "$CURRENT_LOG"
+  echo "phase $2 ok" >>"$CURRENT_LOG"
   CURRENT_PHASE=""
 }
 
@@ -174,9 +174,9 @@ run_runner() {  # <number> <name> <function>
   PHASE_RC=0
   "$3" >"$CURRENT_LOG" 2>&1
   if [[ "$PHASE_RC" == 0 ]]; then
-    echo "phase $2 ok" | tee -a "$CURRENT_LOG"
+    echo "phase $2 ok" >>"$CURRENT_LOG"
   else
-    echo "phase $2 failed" | tee -a "$CURRENT_LOG"
+    echo "phase $2 failed" >>"$CURRENT_LOG"
     [[ "$RUNNER_RC" != 0 ]] || RUNNER_RC="$PHASE_RC"
   fi
   CURRENT_PHASE=""

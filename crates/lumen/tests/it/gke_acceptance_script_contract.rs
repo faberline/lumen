@@ -502,3 +502,20 @@ fn controller_runs_inventory_and_classify_after_destroy() {
         _ => panic!("{SCRIPT} must call do_destroy and do_inventory from cleanup"),
     }
 }
+
+#[test]
+fn controller_prints_phase_lines_only_in_the_summary() {
+    let text = repo_file(SCRIPT);
+    assert!(
+        !text.contains(r#"| tee -a "$CURRENT_LOG""#),
+        "{SCRIPT} must not print phase lines with `tee -a`; the summary prints them"
+    );
+    assert!(
+        text.contains(r#"tail -n 1 "$log""#),
+        "{SCRIPT} must print the last line of each phase log in the summary"
+    );
+    assert!(
+        text.contains(r#"echo "evidence: $EVIDENCE""#),
+        "{SCRIPT} must print the evidence path line"
+    );
+}
