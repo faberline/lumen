@@ -327,10 +327,12 @@ impl SegmentRdbStore {
             self.mark_inventory_stale();
             return Err(error);
         }
-        if let Err(error) = self.stage_ledger_file(
-            current.as_ref().map(|record| record.path.as_path()),
-            &staging_path,
-        ) {
+        if let Err(error) = self.adopt_engine_ledger(engine).and_then(|()| {
+            self.stage_ledger_file(
+                current.as_ref().map(|record| record.path.as_path()),
+                &staging_path,
+            )
+        }) {
             let _ = std::fs::remove_dir_all(&staging_path);
             self.mark_inventory_stale();
             return Err(error);

@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, Context, Result};
 
+use crate::index::application::engine::Engine;
 use crate::ingest::domain::idempotency_ledger::IdempotencyLedger;
 use crate::persistence::infrastructure::idempotency_ledger_file::{
     read_ledger_file, write_ledger_file,
@@ -29,7 +30,6 @@ pub(super) fn system_clock() -> LedgerClock {
 
 impl SegmentRdbStore {
     /// Sets the ledger that the next checkpoint writes into its generation.
-    #[allow(dead_code)] // used by #594
     pub(crate) fn set_ledger(&self, ledger: IdempotencyLedger) -> Result<()> {
         let mut slot = self
             .ledger
@@ -86,5 +86,30 @@ impl SegmentRdbStore {
             Err(error) => Err(anyhow::Error::from(error))
                 .context("read idempotency ledger of the previous generation"),
         }
+    }
+
+    /// Hands the engine's ledger to the store so the checkpoint that is being staged writes it.
+    /// An engine that never held a ledger leaves the store slot alone, so the previous file is carried forward.
+    pub(in crate::persistence) fn adopt_engine_ledger(&self, engine: &Engine) -> Result<()> {
+        if let Some(ledger) = engine.idempotency_ledger_snapshot() {
+            self.set_ledger(ledger)?;
+        }
+        Ok(())
+    }
+
+    /// Reads the ledger file of one generation directory. `Ok(None)`: no file. A torn or corrupt file is an error.
+    pub(in crate::persistence) fn load_ledger_file(
+        &self,
+        generation_dir: &Path,
+    ) -> Result<Option<IdempotencyLedger>> {
+        let clock = self
+            .ledger_clock
+            .lock()
+            .map_err(|_| anyhow!("idempotency ledger clock lock poisoned"))?
+            .clone();
+        let now = clock();
+        read_ledger_file(generation_dir, now)
+            .map_err(anyhow::Error::from)
+            .context("read idempotency ledger of the current generation")
     }
 }
