@@ -8,6 +8,7 @@
 pub mod aof;
 pub mod backup_sink;
 pub mod checkpoint_process_state;
+pub mod idempotency_ledger_file;
 pub mod merge_worker;
 pub mod rdb;
 pub mod rebuild_operation_store;
