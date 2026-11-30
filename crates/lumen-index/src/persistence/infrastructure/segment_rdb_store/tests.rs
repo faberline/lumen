@@ -260,6 +260,8 @@ mod generations;
 
 mod integrity;
 
+mod ledger_file;
+
 mod manifest_catalog;
 
 mod merge_selection;

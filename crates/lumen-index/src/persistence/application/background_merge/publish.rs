@@ -321,6 +321,8 @@ impl SegmentRdbStore {
             let link_generation_started = Instant::now();
             let mut inherited_current_files =
                 link_collections_with_paths(&latest.path, &path, &latest_manifest)?;
+            // Links carry only collection directories; the ledger file is a root file.
+            self.stage_ledger_file(Some(latest.path.as_path()), &path)?;
             costs.record(
                 crate::app::observability::metrics::labels::MergeStep::LinkGeneration,
                 link_generation_started.elapsed(),

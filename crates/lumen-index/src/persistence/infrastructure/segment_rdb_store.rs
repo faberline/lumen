@@ -25,6 +25,7 @@ pub mod field_deltas;
 pub mod flat_layout;
 pub mod generation_validation;
 pub mod generations;
+mod ledger;
 pub mod load;
 pub mod manifest_io;
 pub mod merge_selection;
@@ -45,6 +46,7 @@ pub mod telemetry;
 use crate::index::application::{
     engine::Engine, frozen_checkpoint::FrozenCheckpoint, recovery_profile::RecoveryProfile,
 };
+use crate::ingest::domain::idempotency_ledger::IdempotencyLedger;
 use crate::persistence::application::background_merge::RootWork;
 use crate::persistence::infrastructure::segment_rdb_store::startup::StartupBootstrap;
 use crate::shared_kernel::capture_barrier::CaptureStamp;
@@ -146,6 +148,9 @@ pub struct SegmentRdbStore {
     // generations require payload validation before the hard-link fast path.
     pub(in crate::persistence) verified_catalog: VerifiedCatalog,
     pub(in crate::persistence) pending_frozen: Arc<Mutex<Option<PendingFrozenCheckpoint>>>,
+    // The ledger that the next checkpoint writes; `None` carries the previous file forward.
+    pub(in crate::persistence) ledger: Arc<Mutex<Option<IdempotencyLedger>>>,
+    pub(in crate::persistence) ledger_clock: Arc<Mutex<ledger::LedgerClock>>,
     pub(in crate::persistence) merge_observer: Arc<dyn MergeObserver>,
     pub(in crate::persistence) background: Arc<RootWork>,
     root_guard: Option<CheckpointRootGuard>,
