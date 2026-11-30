@@ -17,14 +17,12 @@ use anyhow::{Context, Result};
 
 use crate::ingest::domain::idempotency_ledger::{IdempotencyLedger, LedgerError};
 
-#[allow(dead_code)] // used by #593 and #594
 pub(in crate::persistence) const LEDGER_FILE: &str = "idempotency_ledger.bin";
 const LEDGER_TEMP_FILE: &str = "idempotency_ledger.bin.tmp";
 const MAGIC: &[u8; 4] = b"LIDL";
 const HEADER_LEN: usize = 8; // magic + u32 length
 const TRAILER_LEN: usize = 4; // u32 CRC32
 
-#[allow(dead_code)] // used by #593 and #594
 #[derive(Debug, thiserror::Error)]
 pub(in crate::persistence) enum LedgerFileError {
     #[error("idempotency ledger file is torn or has a bad checksum")]
@@ -36,7 +34,6 @@ pub(in crate::persistence) enum LedgerFileError {
 }
 
 /// Writes the ledger atomically: temp file, fsync, rename, directory fsync.
-#[allow(dead_code)] // used by #593 and #594
 pub(in crate::persistence) fn write_ledger_file(
     dir: &Path,
     ledger: &IdempotencyLedger,
@@ -65,7 +62,6 @@ pub(in crate::persistence) fn write_ledger_file(
 /// magic, a length that does not match the file size or a CRC mismatch is
 /// `Torn`; a body that `decode` rejects is `Corrupt`. Entries older than the
 /// retention are dropped on a good load.
-#[allow(dead_code)] // used by #593 and #594
 pub(in crate::persistence) fn read_ledger_file(
     dir: &Path,
     now: Duration,
