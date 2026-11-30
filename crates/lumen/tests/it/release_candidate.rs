@@ -50,7 +50,7 @@ const WORKFLOW_BYTES_SHA256: &str =
     "4753502b6f146a34fdc9e8e8b36f63facd852208aeaf320183bf6250900de38f";
 /// .github/workflows/gke-test.yml, which the gke-e2e job calls: deploy only.
 const GKE_TEST_WORKFLOW_BYTES_SHA256: &str =
-    "89e5f6cf8abadf474199ce24d2557cfcbc75b091a3b152fecef498e0312466f4";
+    "77987b4cce471b6ec5faf3e49f4e9a8242c12507e7885f0227d4c69c1fe3e8eb";
 /// The Rust suites the GKE test Job runs, which decide pass or fail.
 const E2E_SUITE_BYTES_SHA256: &[(&str, &str)] = &[
     (
