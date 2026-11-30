@@ -19,7 +19,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 TF_DIR="$REPO_ROOT/terraform/lumen-acceptance-gke"
 PORT=7373
 USAGE="usage: $0 --project-id <id> --region <r> --gke-zone <z> --run-id <id> --image <ghcr.io/faberline/lumen@sha256:...> --commit <40 hex> --evidence-dir <new dir> --confirm-create <cluster> --confirm-destroy <cluster> [--dry-run]"
-PHASES=(provision credentials deploy identity functional performance evidence destroy)
+PHASES=(provision credentials deploy identity functional performance evidence destroy inventory)
 
 die() {
   echo "gke-acceptance: $*" >&2
@@ -91,6 +91,8 @@ done
 TF_VARS=(-var "project_id=$PROJECT_ID" -var "region=$REGION" -var "gke_zone=$GKE_ZONE" -var "run_id=$RUN_ID")
 
 mkdir -p "$EVIDENCE"
+EVIDENCE="$(cd "$EVIDENCE" && pwd -P)"
+printf 'RUN_ID=%s\nIMAGE_DIGEST=%s\nCOMMIT=%s\n' "$RUN_ID" "$DIGEST" "$COMMIT" >"$EVIDENCE/run.env"
 RUN_DIR="$(mktemp -d)"
 export KUBECONFIG="$RUN_DIR/kubeconfig"
 export TF_DATA_DIR="$RUN_DIR/tf-data"
@@ -110,15 +112,37 @@ cleanup() {
   set +e
   trap - EXIT
   if [[ -n "$CURRENT_PHASE" ]]; then
-    echo "phase $CURRENT_PHASE failed" | tee -a "$CURRENT_LOG"
+    echo "phase $CURRENT_PHASE failed" >>"$CURRENT_LOG"
   fi
   if [[ "$PROVISIONED" == 1 && "$DESTROYED" == 0 ]]; then
     CURRENT_PHASE="destroy"
     CURRENT_LOG="$EVIDENCE/phase-8-destroy.log"
     if do_destroy >"$CURRENT_LOG" 2>&1; then
-      echo "phase destroy ok" | tee -a "$CURRENT_LOG"
+      echo "phase destroy ok" >>"$CURRENT_LOG"
     else
-      echo "phase destroy failed" | tee -a "$CURRENT_LOG"
+      echo "phase destroy failed" >>"$CURRENT_LOG"
+      rc=1
+    fi
+  fi
+  if [[ "$PROVISIONED" == 1 ]]; then
+    CURRENT_PHASE="inventory"
+    CURRENT_LOG="$EVIDENCE/phase-9-inventory.log"
+    if do_inventory >"$CURRENT_LOG" 2>&1; then
+      echo "phase inventory ok" >>"$CURRENT_LOG"
+    else
+      echo "phase inventory failed" >>"$CURRENT_LOG"
+      rc=1
+    fi
+    CURRENT_PHASE=""
+  fi
+  if [[ -d "$EVIDENCE" ]]; then
+    bash "$SCRIPT_DIR/gke-acceptance-report.sh" classify "$EVIDENCE" || rc=1
+    for log in "$EVIDENCE"/phase-*.log; do
+      tail -n 1 "$log"
+    done
+    echo "evidence: $EVIDENCE"
+    # Only a passed report passes; a missing or unreadable report fails the run.
+    if [[ "$(jq -r .result "$EVIDENCE/report.json" 2>/dev/null)" != "passed" ]]; then
       rc=1
     fi
   fi
@@ -138,7 +162,7 @@ run_phase() {  # <number> <name> <function>
   CURRENT_PHASE="$2"
   CURRENT_LOG="$EVIDENCE/phase-$1-$2.log"
   "$3" >"$CURRENT_LOG" 2>&1
-  echo "phase $2 ok" | tee -a "$CURRENT_LOG"
+  echo "phase $2 ok" >>"$CURRENT_LOG"
   CURRENT_PHASE=""
 }
 
@@ -150,9 +174,9 @@ run_runner() {  # <number> <name> <function>
   PHASE_RC=0
   "$3" >"$CURRENT_LOG" 2>&1
   if [[ "$PHASE_RC" == 0 ]]; then
-    echo "phase $2 ok" | tee -a "$CURRENT_LOG"
+    echo "phase $2 ok" >>"$CURRENT_LOG"
   else
-    echo "phase $2 failed" | tee -a "$CURRENT_LOG"
+    echo "phase $2 failed" >>"$CURRENT_LOG"
     [[ "$RUNNER_RC" != 0 ]] || RUNNER_RC="$PHASE_RC"
   fi
   CURRENT_PHASE=""
@@ -225,6 +249,7 @@ do_functional() {
     --environment gke-acceptance \
     --image-digest "$DIGEST" \
     --commit "$COMMIT") || PHASE_RC=$?
+  printf '%s\n' "$PHASE_RC" >"$EVIDENCE/functional/exit-code"
 }
 
 do_performance() {
@@ -237,6 +262,7 @@ do_performance() {
     --environment gke-acceptance \
     --image-digest "$DIGEST" \
     --commit "$COMMIT") || PHASE_RC=$?
+  printf '%s\n' "$PHASE_RC" >"$EVIDENCE/performance/exit-code"
   pod_image_id >"$EVIDENCE/identity-after.txt"
   if [[ "$(cat "$EVIDENCE/identity-after.txt")" == "$(cat "$EVIDENCE/identity-before.txt")" ]]; then
     echo "identity unchanged"
@@ -260,6 +286,11 @@ do_evidence() {
 do_destroy() {
   DESTROYED=1
   terraform -chdir="$TF_DIR" destroy -input=false -auto-approve -state="$STATE" "${TF_VARS[@]}"
+}
+
+# Lists the run-scoped resources that are left in the project after destroy.
+do_inventory() {
+  bash "$SCRIPT_DIR/gke-acceptance-report.sh" inventory "$PROJECT_ID" "$RUN_ID" | tee "$EVIDENCE/inventory.txt"
 }
 
 run_phase 1 provision do_provision
