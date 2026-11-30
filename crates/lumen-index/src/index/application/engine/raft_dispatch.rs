@@ -91,4 +91,10 @@ pub enum ApplyOutcome {
     Dropped(DropOutcome),
     /// New collection version after add-field / drop-field.
     FieldChanged(u32),
+    /// Outcome of a committed `LedgerCommand::Begin`.
+    LedgerBegin(crate::ingest::domain::idempotency_ledger::Begin),
+    /// A committed `LedgerCommand::Complete` was applied.
+    LedgerCompleted,
+    /// A committed `LedgerCommand::Abort` was applied; `true` when it released a reservation.
+    LedgerAborted(bool),
 }
