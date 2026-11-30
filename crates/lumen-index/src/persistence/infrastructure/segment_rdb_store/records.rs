@@ -180,12 +180,16 @@ impl SegmentRdbStore {
         }
         let replacement = Engine::new();
         self.reopen_once_with_graph_policy(&replacement, record, collections, defer_until_aof)?;
+        let ledger = self.load_ledger_file(&record.path)?;
         self.retain_root_for(&replacement);
         // Decode and build backends once, before touching the caller. Activation
         // is one apply interval and invalidates captures from its former epoch.
         self.background
             .pin_loaded_engine(record.name.as_str().to_owned(), &replacement)?;
         engine.activate_replacement(replacement)?;
+        if let Some(ledger) = ledger {
+            engine.install_idempotency_ledger(ledger);
+        }
         if !defer_until_aof {
             self.emit_recovery_profile();
         }
