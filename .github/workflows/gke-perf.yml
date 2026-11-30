@@ -251,9 +251,9 @@ jobs:
       contents: read
       id-token: write
       packages: read
-    uses: faberline/aw/.github/workflows/gke-test.yml@df50599e6e52e6459d3b40450a02b4333cd5f50c
+    uses: faberline/aw/.github/workflows/gke-test.yml@6a276259484b2473c5a4ac9f46aa5d2fe1093e53
     with:
-      aw-ref: df50599e6e52e6459d3b40450a02b4333cd5f50c
+      aw-ref: 6a276259484b2473c5a4ac9f46aa5d2fe1093e53
       image: ${{ needs.resolve.outputs.image }}
       namespace: lumen-perf-${{ matrix.cell }}
       lane: ${{ matrix.cell }}
