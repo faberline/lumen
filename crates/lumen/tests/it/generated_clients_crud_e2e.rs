@@ -566,3 +566,432 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {{
 fn require_command_fails_when_a_tool_is_missing() {
     require_command("lumen-no-such-tool-xyz");
 }
+
+// Deadline and cancellation of the generated clients, against a server that
+// accepts connections and never answers. Every call can end only by its
+// deadline or its cancel, so each typed outcome proves the mechanism.
+
+/// Fills a template with a quoted value. Keeps braces out of `format!`.
+fn fill(template: &str, base_url: &str, dir: &Path) -> String {
+    template
+        .replace("__BASE_URL__", &format!("{base_url:?}"))
+        .replace("__DIR__", &format!("{:?}", dir.display().to_string()))
+}
+
+struct StallServer {
+    addr: SocketAddr,
+    closed: Arc<std::sync::atomic::AtomicUsize>,
+    accepted: Arc<std::sync::atomic::AtomicUsize>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+impl StallServer {
+    async fn start() -> Self {
+        use std::sync::atomic::AtomicUsize;
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind stall server");
+        let addr = listener.local_addr().expect("stall server address");
+        let closed = Arc::new(AtomicUsize::new(0));
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let (closed_task, accepted_task) = (closed.clone(), accepted.clone());
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                accepted_task.fetch_add(1, Ordering::SeqCst);
+                let closed_conn = closed_task.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    loop {
+                        match socket.read(&mut buf).await {
+                            Ok(0) | Err(_) => {
+                                closed_conn.fetch_add(1, Ordering::SeqCst);
+                                return;
+                            }
+                            Ok(_) => {}
+                        }
+                    }
+                });
+            }
+        });
+        Self {
+            addr,
+            closed,
+            accepted,
+            handle,
+        }
+    }
+
+    fn base_url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+
+    async fn wait_closed(&self, n: usize) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while self.closed.load(Ordering::SeqCst) < n {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "stall server closed {} connections, expected at least {n}",
+                self.closed.load(Ordering::SeqCst)
+            );
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+
+    async fn shutdown(self) {
+        self.handle.abort();
+    }
+}
+
+const PY_DEADLINE_CANCEL: &str = r#"
+import asyncio
+import sys
+import time
+
+sys.path.insert(0, __DIR__)
+from generated_api import AsyncClient, Client
+from generated_api.client import CancelledError, DeadlineExceededError
+
+BASE_URL = __BASE_URL__
+
+
+def fail(message):
+    print(message, file=sys.stderr)
+    sys.exit(1)
+
+
+def check_sync_deadline():
+    started = time.monotonic()
+    with Client(BASE_URL) as client:
+        try:
+            client.list_collections(timeout=0.3)
+        except DeadlineExceededError as error:
+            if error.timeout != 0.3:
+                fail("sync deadline attribute was " + repr(error.timeout))
+        else:
+            fail("sync deadline call returned")
+    if time.monotonic() - started >= 3:
+        fail("sync deadline call took too long")
+
+
+async def check_async():
+    async with AsyncClient(BASE_URL) as client:
+        started = time.monotonic()
+        try:
+            await client.list_collections(timeout=0.3)
+        except DeadlineExceededError:
+            pass
+        else:
+            fail("async deadline call returned")
+        if time.monotonic() - started >= 3:
+            fail("async deadline call took too long")
+
+        event = asyncio.Event()
+        asyncio.get_running_loop().call_later(0.3, event.set)
+        started = time.monotonic()
+        try:
+            await client.list_collections(cancel_event=event)
+        except CancelledError:
+            pass
+        else:
+            fail("async cancel call returned")
+        if time.monotonic() - started >= 3:
+            fail("async cancel call took too long")
+
+        preset = asyncio.Event()
+        preset.set()
+        try:
+            await client.list_collections(cancel_event=preset)
+        except CancelledError:
+            pass
+        else:
+            fail("pre-set cancel call returned")
+
+
+check_sync_deadline()
+asyncio.run(check_async())
+print("python deadline and cancel ok")
+"#;
+
+fn generated_python_deadline_and_cancel(base_url: &str) {
+    let dir = unique_temp_dir("py-deadline-cancel");
+    let pkg = dir.join("generated_api");
+    write_output(&pkg, Lang::Py);
+    let script = fill(PY_DEADLINE_CANCEL, base_url, &dir);
+    let output = super::spec_gen_e2e::run_generated_python(
+        &pkg.join(".toolchain"),
+        &["-c", &script],
+        None,
+        &[],
+    )
+    .expect("run generated Python deadline and cancel e2e");
+    assert!(
+        output.status.success(),
+        "generated Python deadline and cancel e2e failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+const TS_DEADLINE_CANCEL: &str = r#"
+declare const process: { argv: string[]; exit(code?: number): never };
+import { createLumenClient } from "./client";
+import { CancelledError, DeadlineExceededError } from "./runtime";
+
+async function expectReject(
+  pending: Promise<unknown>,
+  matches: (error: unknown) => boolean,
+  label: string,
+): Promise<void> {
+  try {
+    await pending;
+  } catch (error) {
+    if (matches(error)) {
+      return;
+    }
+    throw new Error(label + ": wrong error " + String(error));
+  }
+  throw new Error(label + ": call returned");
+}
+
+async function main() {
+  const client = createLumenClient({
+    baseUrl: __BASE_URL__,
+    transport: { targetConcurrency: 8, maxInFlightPerOrigin: 8, poolTimeoutMs: 5000 },
+  });
+  const started = Date.now();
+  await expectReject(
+    client.listCollections({ timeoutMs: 300 }),
+    (error) => error instanceof DeadlineExceededError && error.timeoutMs === 300,
+    "deadline",
+  );
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 300);
+  await expectReject(
+    client.listCollections({ signal: controller.signal }),
+    (error) => error instanceof CancelledError,
+    "abort",
+  );
+  await expectReject(
+    client.listCollections({ signal: AbortSignal.abort() }),
+    (error) => error instanceof CancelledError,
+    "pre-aborted",
+  );
+  if (Date.now() - started > 3000) {
+    throw new Error("calls took too long");
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
+"#;
+
+fn generated_typescript_deadline_and_cancel(base_url: &str) {
+    require_command("node");
+    require_command("tsc");
+
+    let dir = unique_temp_dir("ts-deadline-cancel");
+    write_output(&dir, Lang::Ts);
+    fs::write(
+        dir.join("smoke_cancel.ts"),
+        fill(TS_DEADLINE_CANCEL, base_url, &dir),
+    )
+    .expect("write TypeScript deadline and cancel e2e");
+    let dist = dir.join("dist");
+    let tsc = Command::new("tsc")
+        .current_dir(&dir)
+        .args([
+            "--target",
+            "ES2022",
+            "--module",
+            "commonjs",
+            "--lib",
+            "ES2022,DOM",
+            "--skipLibCheck",
+            "--outDir",
+            dist.to_str().unwrap(),
+            "runtime.ts",
+            "types.ts",
+            "client.ts",
+            "smoke_cancel.ts",
+        ])
+        .output()
+        .expect("run tsc for generated TypeScript deadline and cancel e2e");
+    assert!(
+        tsc.status.success(),
+        "generated TypeScript compile failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&tsc.stdout),
+        String::from_utf8_lossy(&tsc.stderr)
+    );
+    let node = Command::new("node")
+        .arg(dist.join("smoke_cancel.js"))
+        .output()
+        .expect("run generated TypeScript deadline and cancel e2e");
+    assert!(
+        node.status.success(),
+        "generated TypeScript deadline and cancel e2e failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&node.stdout),
+        String::from_utf8_lossy(&node.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+const RUST_MAIN_DEADLINE_CANCEL: &str = r#"
+mod client;
+mod models;
+
+use std::time::{Duration, Instant};
+
+fn fail(message: &str) -> ! {
+    eprintln!("{message}");
+    std::process::exit(1)
+}
+
+fn main() {
+    let client = client::Client::new(__BASE_URL__);
+
+    let started = Instant::now();
+    match client.list_collections_with(client::CallOptions {
+        deadline: Some(Duration::from_millis(300)),
+        cancel: None,
+    }) {
+        Err(client::ClientError::DeadlineExceeded(deadline))
+            if deadline == Duration::from_millis(300) => {}
+        _ => fail("rust deadline: expected DeadlineExceeded(300ms)"),
+    }
+    if started.elapsed() >= Duration::from_secs(3) {
+        fail("rust deadline call took too long");
+    }
+
+    let token = client::CancelToken::new();
+    let trigger = token.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        trigger.cancel();
+    });
+    let started = Instant::now();
+    match client.list_collections_with(client::CallOptions {
+        deadline: Some(Duration::from_secs(30)),
+        cancel: Some(token),
+    }) {
+        Err(client::ClientError::Cancelled) => {}
+        _ => fail("rust cancel: expected Cancelled"),
+    }
+    if started.elapsed() >= Duration::from_secs(3) {
+        fail("rust cancel call took too long");
+    }
+
+    let preset = client::CancelToken::new();
+    preset.cancel();
+    match client.list_collections_with(client::CallOptions {
+        deadline: None,
+        cancel: Some(preset),
+    }) {
+        Err(client::ClientError::Cancelled) => {}
+        _ => fail("rust pre-set cancel: expected Cancelled"),
+    }
+    println!("rust deadline and cancel ok");
+}
+"#;
+
+fn generated_rust_deadline_and_cancel(base_url: &str) {
+    require_command("cargo");
+
+    let dir = unique_temp_dir("rs-deadline-cancel");
+    let src = dir.join("src");
+    write_output(&src, Lang::Rust);
+    fs::write(
+        dir.join("Cargo.toml"),
+        r#"[package]
+name = "generated-lumen-rust-client-deadline-cancel"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+"#,
+    )
+    .expect("write generated Rust deadline and cancel Cargo.toml");
+    fs::write(
+        src.join("main.rs"),
+        fill(RUST_MAIN_DEADLINE_CANCEL, base_url, &dir),
+    )
+    .expect("write generated Rust deadline and cancel main");
+    let output = Command::new("cargo")
+        .arg("run")
+        .arg("--quiet")
+        .current_dir(&dir)
+        .output()
+        .expect("run generated Rust deadline and cancel e2e");
+    assert!(
+        output.status.success(),
+        "generated Rust deadline and cancel e2e failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_clients_deadline_and_cancel_stop_the_call_with_typed_outcomes() {
+    let stall = StallServer::start().await;
+    let base_url = stall.base_url();
+    generated_python_deadline_and_cancel(&base_url);
+    generated_typescript_deadline_and_cancel(&base_url);
+    generated_rust_deadline_and_cancel(&base_url);
+    stall.wait_closed(7).await;
+    let accepted = stall.accepted.load(Ordering::SeqCst);
+    assert!(
+        accepted >= 7,
+        "stall server accepted {accepted} connections, expected at least 7"
+    );
+    stall.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_clients_cancel_negative_control_stalls_without_a_deadline() {
+    let stall = StallServer::start().await;
+    let base_url = stall.base_url();
+    let dir = unique_temp_dir("py-negative-control");
+    let pkg = dir.join("generated_api");
+    write_output(&pkg, Lang::Py);
+    let script = fill(
+        r#"
+import sys
+sys.path.insert(0, __DIR__)
+from generated_api import Client
+
+with Client(__BASE_URL__) as client:
+    client.list_collections()
+"#,
+        &base_url,
+        &dir,
+    );
+    let toolchain = pkg.join(".toolchain");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let result =
+            super::spec_gen_e2e::run_generated_python(&toolchain, &["-c", &script], None, &[]);
+        let _ = tx.send(result.is_ok());
+    });
+    assert!(
+        rx.recv_timeout(Duration::from_secs(1)).is_err(),
+        "a call without a deadline returned within 1 s"
+    );
+    assert_eq!(
+        stall.closed.load(Ordering::SeqCst),
+        0,
+        "the stall server closed a socket without a deadline"
+    );
+    stall.shutdown().await;
+    let _ = rx.recv_timeout(Duration::from_secs(30));
+    let _ = fs::remove_dir_all(&dir);
+}

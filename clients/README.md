@@ -104,7 +104,12 @@ main generated-client boundaries are:
   results. The target `kind`-discriminated search unions are not in the current
   OpenAPI snapshot.
 - No generated client applies Lumen's planned operation-aware backoff,
-  `Retry-After`, deadline, cancellation, or idempotency-safe write retry.
+  `Retry-After`, or idempotency-safe write retry.
+- Generated clients take a per-call deadline and a cancel handle (TypeScript
+  `{ signal, timeoutMs }`, Python `timeout` and `cancel_event`, Rust
+  `<name>_with(.., CallOptions { deadline, cancel })`). Both end the call with
+  a typed error. Rust cancel ends the wait at once; the helper thread ends with
+  the request's own deadline.
 - The OpenAPI document classifies every operation with `x-retry-class`
   (`safe-read` for GET and QUERY, `non-retryable` for POST, PUT and DELETE;
   `idempotency-key` waits for the idempotency ledger). Generated clients do
