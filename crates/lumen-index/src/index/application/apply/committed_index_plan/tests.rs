@@ -285,3 +285,5 @@ fn supports_full_ten_thousand_item_limit_with_sparse_and_existing_ids() {
 }
 
 mod text_vector;
+
+mod empty_list;
