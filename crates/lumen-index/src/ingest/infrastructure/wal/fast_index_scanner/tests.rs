@@ -129,3 +129,61 @@ fn scanner_borrows_the_real_1000_by_270_kib_values() {
     );
     assert_eq!(scanner.items().count(), ITEMS);
 }
+
+#[test]
+fn fast_index_value_is_missing_only_for_an_empty_list() {
+    use crate::shared_kernel::types::document::IndexRequest;
+    let items = vec![
+        IndexItem {
+            external_id: "a".into(),
+            field: "v".into(),
+            value: FieldValue::Vector(vec![]),
+            version: None,
+        },
+        IndexItem {
+            external_id: "b".into(),
+            field: "s".into(),
+            value: FieldValue::StringList(vec![]),
+            version: None,
+        },
+        IndexItem {
+            external_id: "c".into(),
+            field: "s".into(),
+            value: FieldValue::StringList(vec!["a".into()]),
+            version: None,
+        },
+        IndexItem {
+            external_id: "d".into(),
+            field: "k".into(),
+            value: FieldValue::String(String::new()),
+            version: None,
+        },
+        IndexItem {
+            external_id: "e".into(),
+            field: "n".into(),
+            value: FieldValue::Number(0.0),
+            version: None,
+        },
+        IndexItem {
+            external_id: "f".into(),
+            field: "v".into(),
+            value: FieldValue::Vector(vec![1.0]),
+            version: None,
+        },
+    ];
+    let bytes = WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: IndexRequest {
+            request_id: None,
+            items,
+        },
+    })
+    .encode()
+    .unwrap();
+    let scanner = FastIndexScanner::parse(&bytes).unwrap();
+    let missing: Vec<bool> = scanner
+        .items()
+        .map(|item| item.value.is_missing())
+        .collect();
+    assert_eq!(missing, [true, true, false, false, false, false]);
+}
