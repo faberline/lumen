@@ -569,7 +569,10 @@ fn require_command_fails_when_a_tool_is_missing() {
 
 // Deadline and cancellation of the generated clients, against a server that
 // accepts connections and never answers. Every call can end only by its
-// deadline or its cancel, so each typed outcome proves the mechanism.
+// deadline or its cancel, so each typed outcome proves the mechanism. The
+// client must also close its socket while its process still runs: the stall
+// server counts closed sockets, and each child checks that count before it
+// exits, so a close caused by the process exit cannot count.
 
 /// Fills a template with a quoted value. Keeps braces out of `format!`.
 fn fill(template: &str, base_url: &str, dir: &Path) -> String {
@@ -578,24 +581,65 @@ fn fill(template: &str, base_url: &str, dir: &Path) -> String {
         .replace("__DIR__", &format!("{:?}", dir.display().to_string()))
 }
 
+/// Fills a deadline and cancel template for one child: the stall server's
+/// addresses, and the stopped count before the child starts.
+fn fill_case(template: &str, stall: &StallServer, dir: &Path, stopped_before: usize) -> String {
+    fill(template, &stall.base_url(), dir)
+        .replace("__STATUS_URL__", &format!("{:?}", stall.status_url()))
+        .replace("__STOPPED_BEFORE__", &stopped_before.to_string())
+}
+
+/// The HTTP/2 client preface. An h2c client (the generated Python client)
+/// sends it first; an HTTP/1.1 client does not.
+const H2_PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+
+/// Counts the RST_STREAM frames (frame type 3) in the bytes that a client has
+/// sent. A reset stops one HTTP/2 stream without closing the socket. Keeps
+/// the bytes of an incomplete frame for the next read.
+fn count_resets(pending: &mut Vec<u8>, h2: &mut bool, resets: &std::sync::atomic::AtomicUsize) {
+    if !*h2 {
+        if !pending.starts_with(H2_PREFACE) {
+            return;
+        }
+        pending.drain(..H2_PREFACE.len());
+        *h2 = true;
+    }
+    while pending.len() >= 9 {
+        let len =
+            ((pending[0] as usize) << 16) | ((pending[1] as usize) << 8) | pending[2] as usize;
+        if pending.len() < 9 + len {
+            break;
+        }
+        if pending[3] == 3 {
+            resets.fetch_add(1, Ordering::SeqCst);
+        }
+        pending.drain(..9 + len);
+    }
+}
+
 struct StallServer {
     addr: SocketAddr,
+    status: SocketAddr,
     closed: Arc<std::sync::atomic::AtomicUsize>,
+    reset: Arc<std::sync::atomic::AtomicUsize>,
     accepted: Arc<std::sync::atomic::AtomicUsize>,
     handle: tokio::task::JoinHandle<()>,
+    status_handle: tokio::task::JoinHandle<()>,
 }
 
 impl StallServer {
     async fn start() -> Self {
         use std::sync::atomic::AtomicUsize;
-        use tokio::io::AsyncReadExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind stall server");
         let addr = listener.local_addr().expect("stall server address");
         let closed = Arc::new(AtomicUsize::new(0));
+        let reset = Arc::new(AtomicUsize::new(0));
         let accepted = Arc::new(AtomicUsize::new(0));
-        let (closed_task, accepted_task) = (closed.clone(), accepted.clone());
+        let (closed_task, reset_task, accepted_task) =
+            (closed.clone(), reset.clone(), accepted.clone());
         let handle = tokio::spawn(async move {
             loop {
                 let Ok((mut socket, _)) = listener.accept().await else {
@@ -603,25 +647,63 @@ impl StallServer {
                 };
                 accepted_task.fetch_add(1, Ordering::SeqCst);
                 let closed_conn = closed_task.clone();
+                let reset_conn = reset_task.clone();
                 tokio::spawn(async move {
                     let mut buf = [0u8; 4096];
+                    let mut pending = Vec::new();
+                    let mut h2 = false;
                     loop {
                         match socket.read(&mut buf).await {
                             Ok(0) | Err(_) => {
                                 closed_conn.fetch_add(1, Ordering::SeqCst);
                                 return;
                             }
-                            Ok(_) => {}
+                            Ok(n) => {
+                                pending.extend_from_slice(&buf[..n]);
+                                count_resets(&mut pending, &mut h2, &reset_conn);
+                            }
                         }
                     }
                 });
             }
         });
+        // A separate listener reports the closed count over HTTP, so that a
+        // child can read it while it runs. It never touches the stall sockets.
+        let status_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind stall status server");
+        let status = status_listener
+            .local_addr()
+            .expect("stall status server address");
+        let (closed_reply, reset_reply) = (closed.clone(), reset.clone());
+        let status_handle = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = status_listener.accept().await else {
+                    return;
+                };
+                let (closed_count, reset_count) = (closed_reply.clone(), reset_reply.clone());
+                tokio::spawn(async move {
+                    let mut request = [0u8; 1024];
+                    let _ = socket.read(&mut request).await;
+                    let stopped =
+                        closed_count.load(Ordering::SeqCst) + reset_count.load(Ordering::SeqCst);
+                    let body = stopped.to_string();
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
         Self {
             addr,
+            status,
             closed,
+            reset,
             accepted,
             handle,
+            status_handle,
         }
     }
 
@@ -629,13 +711,22 @@ impl StallServer {
         format!("http://{}", self.addr)
     }
 
-    async fn wait_closed(&self, n: usize) {
+    fn status_url(&self) -> String {
+        format!("http://{}", self.status)
+    }
+
+    /// Sockets closed by the client, plus HTTP/2 streams it reset.
+    fn stopped(&self) -> usize {
+        self.closed.load(Ordering::SeqCst) + self.reset.load(Ordering::SeqCst)
+    }
+
+    async fn wait_stopped(&self, n: usize) {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        while self.closed.load(Ordering::SeqCst) < n {
+        while self.stopped() < n {
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "stall server closed {} connections, expected at least {n}",
-                self.closed.load(Ordering::SeqCst)
+                "stall server stopped {} calls, expected at least {n}",
+                self.stopped()
             );
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
@@ -643,6 +734,25 @@ impl StallServer {
 
     async fn shutdown(self) {
         self.handle.abort();
+        self.status_handle.abort();
+    }
+}
+
+/// Waits until the stall server has closed every socket it accepted, so that
+/// the stopped count before a child starts is exact. Returns that count.
+fn settle(stall: &StallServer) -> usize {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let accepted = stall.accepted.load(Ordering::SeqCst);
+        let closed = stall.closed.load(Ordering::SeqCst);
+        if closed == accepted {
+            return stall.stopped();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "stall server: {closed} of {accepted} sockets closed before the next child"
+        );
+        std::thread::sleep(Duration::from_millis(25));
     }
 }
 
@@ -650,17 +760,42 @@ const PY_DEADLINE_CANCEL: &str = r#"
 import asyncio
 import sys
 import time
+import urllib.request
 
 sys.path.insert(0, __DIR__)
 from generated_api import AsyncClient, Client
 from generated_api.client import CancelledError, DeadlineExceededError
 
 BASE_URL = __BASE_URL__
+STATUS_URL = __STATUS_URL__
+STOPPED_BEFORE = __STOPPED_BEFORE__
 
 
 def fail(message):
     print(message, file=sys.stderr)
     sys.exit(1)
+
+
+def stopped_count():
+    with urllib.request.urlopen(STATUS_URL, timeout=2) as response:
+        return int(response.read().decode())
+
+
+def wait_stopped(expected):
+    # The call must stop its socket or its stream while this process still runs.
+    deadline = time.monotonic() + 5
+    while stopped_count() < expected:
+        if time.monotonic() > deadline:
+            fail("call not stopped while the client runs, expected " + str(expected))
+        time.sleep(0.025)
+
+
+async def wait_stopped_async(expected):
+    deadline = time.monotonic() + 5
+    while stopped_count() < expected:
+        if time.monotonic() > deadline:
+            fail("call not stopped while the client runs, expected " + str(expected))
+        await asyncio.sleep(0.025)
 
 
 def check_sync_deadline():
@@ -673,8 +808,9 @@ def check_sync_deadline():
                 fail("sync deadline attribute was " + repr(error.timeout))
         else:
             fail("sync deadline call returned")
-    if time.monotonic() - started >= 3:
-        fail("sync deadline call took too long")
+        if time.monotonic() - started >= 3:
+            fail("sync deadline call took too long")
+        wait_stopped(STOPPED_BEFORE + 1)
 
 
 async def check_async():
@@ -688,6 +824,7 @@ async def check_async():
             fail("async deadline call returned")
         if time.monotonic() - started >= 3:
             fail("async deadline call took too long")
+        await wait_stopped_async(STOPPED_BEFORE + 2)
 
         event = asyncio.Event()
         asyncio.get_running_loop().call_later(0.3, event.set)
@@ -700,6 +837,7 @@ async def check_async():
             fail("async cancel call returned")
         if time.monotonic() - started >= 3:
             fail("async cancel call took too long")
+        await wait_stopped_async(STOPPED_BEFORE + 3)
 
         preset = asyncio.Event()
         preset.set()
@@ -716,11 +854,12 @@ asyncio.run(check_async())
 print("python deadline and cancel ok")
 "#;
 
-fn generated_python_deadline_and_cancel(base_url: &str) {
+fn generated_python_deadline_and_cancel(stall: &StallServer) {
+    let stopped_before = settle(stall);
     let dir = unique_temp_dir("py-deadline-cancel");
     let pkg = dir.join("generated_api");
     write_output(&pkg, Lang::Py);
-    let script = fill(PY_DEADLINE_CANCEL, base_url, &dir);
+    let script = fill_case(PY_DEADLINE_CANCEL, stall, &dir, stopped_before);
     let output = super::spec_gen_e2e::run_generated_python(
         &pkg.join(".toolchain"),
         &["-c", &script],
@@ -742,6 +881,9 @@ declare const process: { argv: string[]; exit(code?: number): never };
 import { createLumenClient } from "./client";
 import { CancelledError, DeadlineExceededError } from "./runtime";
 
+const STATUS_URL = __STATUS_URL__;
+const STOPPED_BEFORE = __STOPPED_BEFORE__;
+
 async function expectReject(
   pending: Promise<unknown>,
   matches: (error: unknown) => boolean,
@@ -758,6 +900,22 @@ async function expectReject(
   throw new Error(label + ": call returned");
 }
 
+async function stoppedCount(): Promise<number> {
+  const response = await fetch(STATUS_URL);
+  return Number(await response.text());
+}
+
+// The call must stop its socket while this process still runs.
+async function waitStopped(expected: number): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while ((await stoppedCount()) < expected) {
+    if (Date.now() > deadline) {
+      throw new Error("call not stopped while the client runs, expected " + expected);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
 async function main() {
   const client = createLumenClient({
     baseUrl: __BASE_URL__,
@@ -769,6 +927,7 @@ async function main() {
     (error) => error instanceof DeadlineExceededError && error.timeoutMs === 300,
     "deadline",
   );
+  await waitStopped(STOPPED_BEFORE + 1);
   const controller = new AbortController();
   setTimeout(() => controller.abort(), 300);
   await expectReject(
@@ -776,6 +935,7 @@ async function main() {
     (error) => error instanceof CancelledError,
     "abort",
   );
+  await waitStopped(STOPPED_BEFORE + 2);
   await expectReject(
     client.listCollections({ signal: AbortSignal.abort() }),
     (error) => error instanceof CancelledError,
@@ -792,15 +952,16 @@ main().catch((error) => {
 });
 "#;
 
-fn generated_typescript_deadline_and_cancel(base_url: &str) {
+fn generated_typescript_deadline_and_cancel(stall: &StallServer) {
     require_command("node");
     require_command("tsc");
 
+    let stopped_before = settle(stall);
     let dir = unique_temp_dir("ts-deadline-cancel");
     write_output(&dir, Lang::Ts);
     fs::write(
         dir.join("smoke_cancel.ts"),
-        fill(TS_DEADLINE_CANCEL, base_url, &dir),
+        fill_case(TS_DEADLINE_CANCEL, stall, &dir, stopped_before),
     )
     .expect("write TypeScript deadline and cancel e2e");
     let dist = dir.join("dist");
@@ -848,9 +1009,32 @@ mod models;
 
 use std::time::{Duration, Instant};
 
+const STATUS_URL: &str = __STATUS_URL__;
+const STOPPED_BEFORE: usize = __STOPPED_BEFORE__;
+
 fn fail(message: &str) -> ! {
     eprintln!("{message}");
     std::process::exit(1)
+}
+
+fn stopped_count() -> usize {
+    reqwest::blocking::get(STATUS_URL)
+        .and_then(|response| response.text())
+        .expect("read the stall server closed count")
+        .trim()
+        .parse()
+        .expect("the closed count is a number")
+}
+
+// The call must stop its socket while this process still runs.
+fn wait_stopped(expected: usize) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while stopped_count() < expected {
+        if Instant::now() >= deadline {
+            fail(&format!("rust: call not stopped while the client runs, expected {expected}, saw {}", stopped_count()));
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 fn main() {
@@ -868,6 +1052,7 @@ fn main() {
     if started.elapsed() >= Duration::from_secs(3) {
         fail("rust deadline call took too long");
     }
+    wait_stopped(STOPPED_BEFORE + 1);
 
     let token = client::CancelToken::new();
     let trigger = token.clone();
@@ -886,6 +1071,7 @@ fn main() {
     if started.elapsed() >= Duration::from_secs(3) {
         fail("rust cancel call took too long");
     }
+    wait_stopped(STOPPED_BEFORE + 2);
 
     let preset = client::CancelToken::new();
     preset.cancel();
@@ -900,9 +1086,10 @@ fn main() {
 }
 "#;
 
-fn generated_rust_deadline_and_cancel(base_url: &str) {
+fn generated_rust_deadline_and_cancel(stall: &StallServer) {
     require_command("cargo");
 
+    let stopped_before = settle(stall);
     let dir = unique_temp_dir("rs-deadline-cancel");
     let src = dir.join("src");
     write_output(&src, Lang::Rust);
@@ -922,7 +1109,7 @@ serde_json = "1"
     .expect("write generated Rust deadline and cancel Cargo.toml");
     fs::write(
         src.join("main.rs"),
-        fill(RUST_MAIN_DEADLINE_CANCEL, base_url, &dir),
+        fill_case(RUST_MAIN_DEADLINE_CANCEL, stall, &dir, stopped_before),
     )
     .expect("write generated Rust deadline and cancel main");
     let output = Command::new("cargo")
@@ -943,11 +1130,10 @@ serde_json = "1"
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn generated_clients_deadline_and_cancel_stop_the_call_with_typed_outcomes() {
     let stall = StallServer::start().await;
-    let base_url = stall.base_url();
-    generated_python_deadline_and_cancel(&base_url);
-    generated_typescript_deadline_and_cancel(&base_url);
-    generated_rust_deadline_and_cancel(&base_url);
-    stall.wait_closed(7).await;
+    generated_python_deadline_and_cancel(&stall);
+    generated_typescript_deadline_and_cancel(&stall);
+    generated_rust_deadline_and_cancel(&stall);
+    stall.wait_stopped(7).await;
     let accepted = stall.accepted.load(Ordering::SeqCst);
     assert!(
         accepted >= 7,
@@ -982,14 +1168,27 @@ with Client(__BASE_URL__) as client:
             super::spec_gen_e2e::run_generated_python(&toolchain, &["-c", &script], None, &[]);
         let _ = tx.send(result.is_ok());
     });
+    // Start the one-second window only after the stall server has seen the
+    // call. A slow start of uv or Python must not let the control pass.
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while stall.accepted.load(Ordering::SeqCst) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the call without a deadline never reached the stall server"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
     assert!(
-        rx.recv_timeout(Duration::from_secs(1)).is_err(),
+        matches!(
+            rx.recv_timeout(Duration::from_secs(1)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ),
         "a call without a deadline returned within 1 s"
     );
     assert_eq!(
-        stall.closed.load(Ordering::SeqCst),
+        stall.stopped(),
         0,
-        "the stall server closed a socket without a deadline"
+        "the stall server saw a socket closed or a stream reset without a deadline"
     );
     stall.shutdown().await;
     let _ = rx.recv_timeout(Duration::from_secs(30));
