@@ -69,6 +69,7 @@ pub enum LedgerError {
 }
 
 /// One key's state. No `Debug` derive: it would print response bytes.
+#[derive(Clone)]
 struct Entry {
     digest: PayloadDigest,
     stored_at: Duration,
@@ -86,6 +87,7 @@ impl Entry {
     }
 }
 
+#[derive(Clone)]
 pub struct IdempotencyLedger {
     max_entries: usize,
     entries: BTreeMap<String, Entry>,

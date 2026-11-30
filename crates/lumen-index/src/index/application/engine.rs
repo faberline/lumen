@@ -14,6 +14,7 @@ mod delete;
 mod duplicates;
 #[cfg(test)]
 mod empty_list_tests;
+mod idempotency;
 pub mod index;
 mod lookup;
 pub mod raft_dispatch;
@@ -58,6 +59,9 @@ pub struct Engine {
     // Release metadata charges only after the live state has dropped.
     pub(super) changes: crate::index::application::admission::record_reservation::EngineChanges,
     pub(crate) layer_maintenance: Arc<crate::persistence::application::capacity::Registry>,
+    /// #594: the engine's idempotency ledger. `None` means none was ever
+    /// recorded or loaded. See `engine/idempotency.rs`.
+    idempotency_ledger: Mutex<Option<crate::ingest::domain::idempotency_ledger::IdempotencyLedger>>,
     // Last: files remain available until live readers and pending payloads drop.
     checkpoint_root_guards:
         Mutex<Vec<crate::persistence::infrastructure::segment_rdb_store::CheckpointRootGuard>>,

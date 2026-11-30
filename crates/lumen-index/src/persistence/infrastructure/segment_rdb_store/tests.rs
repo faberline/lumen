@@ -260,6 +260,7 @@ mod generations;
 
 mod integrity;
 
+mod engine_ledger;
 mod ledger_file;
 
 mod manifest_catalog;
