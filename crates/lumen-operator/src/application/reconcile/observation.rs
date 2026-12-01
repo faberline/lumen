@@ -59,6 +59,9 @@ pub(super) struct Observation {
     /// Why the capacity profile could not be resolved, if it could not. Same
     /// provenance as `peer_identity`: filled from the reconcile context.
     pub(super) capacity_error: Option<String>,
+    /// Why a serving StatefulSet holds its rollout, if one does (#540). Filled
+    /// from the reconcile context: the live read is I/O.
+    pub(super) rollout_hold: Option<String>,
 }
 
 impl Observation {
@@ -330,7 +333,7 @@ impl Observation {
             )
         };
 
-        vec![
+        let mut facts = vec![
             ready,
             progressing,
             reshard,
@@ -342,7 +345,17 @@ impl Observation {
             config,
             capacity,
             degraded,
-        ]
+        ];
+        // Only a hold adds a condition: with none the list is today's list.
+        if let Some(hold) = &self.rollout_hold {
+            facts.push(ConditionFact::new(
+                "RolloutHeld",
+                ConditionStatus::False,
+                "RolloutHeld",
+                hold.clone(),
+            ));
+        }
+        facts
     }
 }
 
@@ -489,6 +502,7 @@ impl Lumen {
             config_error: self.spec.validate().err(),
             // Filled from the reconcile context, like the two verdicts above.
             capacity_error: None,
+            rollout_hold: None,
         }
     }
 }
