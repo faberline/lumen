@@ -2110,7 +2110,8 @@
           "vector",
           "hash",
           "boolean",
-          "date"
+          "date",
+          "timestamp"
         ]
       },
       "FieldValue": {
