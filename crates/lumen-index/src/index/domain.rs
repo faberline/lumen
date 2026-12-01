@@ -5,6 +5,7 @@
 //! key, the fast hash maps, and the storage error type.
 
 pub mod analysis;
+pub mod boolean_index;
 pub mod capability_report;
 pub mod collection;
 pub mod decimal;
