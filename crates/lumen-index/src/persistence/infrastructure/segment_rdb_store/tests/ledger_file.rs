@@ -83,13 +83,35 @@ fn merge_keeps_unexpired_and_drops_expired() {
     // A fresh handle holds no ledger of its own, so the merge must carry the
     // file forward from the previous generation.
     let merger = SegmentRdbStore::new(dir.path()).unwrap();
-    merger.set_ledger_clock(move || NOW).unwrap();
+    let test_thread = std::thread::current().id();
+    let released = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let gate = Arc::clone(&released);
+    // The checkpoints of rounds 2 to 5 start a merge by itself (needs_merge).
+    // The merge worker reads this clock only after the test moved it to
+    // NOW + 2 h, so the merge always stages at NOW + 2 h (issue #625).
+    // The test thread keeps seeing NOW for its own saves.
+    merger
+        .set_ledger_clock(move || {
+            if std::thread::current().id() == test_thread {
+                return NOW;
+            }
+            let deadline = std::time::Instant::now() + Duration::from_secs(30);
+            while !gate.load(std::sync::atomic::Ordering::SeqCst) {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the test never released the merge clock"
+                );
+                std::thread::yield_now();
+            }
+            NOW + HOUR * 2
+        })
+        .unwrap();
     for round in 2..=5 {
         index_kw(&engine, &format!("doc-{round}"), &format!("v-{round}"));
         merger.save(&engine, round).unwrap();
     }
     // Two hours later k-a is 25 h old (expired) and k-b is 3 h old.
-    merger.set_ledger_clock(move || NOW + HOUR * 2).unwrap();
+    released.store(true, std::sync::atomic::Ordering::SeqCst);
     merger.request_merge(&engine).unwrap();
     merger.wait_for_merges(Duration::from_secs(10)).unwrap();
     assert_ne!(
