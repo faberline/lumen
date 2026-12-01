@@ -13,11 +13,16 @@ use raft_runtime::{
 use crate::index::application::admission::RecordAdmissionError;
 use crate::index::application::engine::Engine;
 use crate::ingest::application::engine_sm::{AdmittedRaftRecord, EngineSm};
+use crate::ingest::domain::ledger_command::LedgerCommand;
 use crate::persistence::infrastructure::rdb::RdbSnapshot;
 
 impl RaftStateMachine for EngineSm {
     fn admit_proposal(&self, command: &[u8]) -> Result<Option<AdmissionPermit>, StateMachineError> {
         (|| -> Result<Option<AdmissionPermit>> {
+            // A ledger command needs no permit: it is applied without decode.
+            if LedgerCommand::is_ledger_command(command) {
+                return Ok(None);
+            }
             match self.decode_admitted(command, true) {
                 Ok(record) => Ok(Some(Box::new(record))),
                 Err(error) => {
@@ -54,6 +59,9 @@ impl RaftStateMachine for EngineSm {
         }
         let result = (|| {
             let index = index.get();
+            if permit.is_none() && LedgerCommand::is_ledger_command(command) {
+                return self.apply_ledger(index, command);
+            }
             // Retained oversized fast-Index input must not enter the owned
             // decoder. Its scalar values can be projected from the pinned
             // command into private immutable files before the apply interval.
