@@ -86,6 +86,7 @@ pub fn parse_decimal_value(
         FieldValue::String(text) => parse_decimal(text, precision, scale),
         FieldValue::Number(_) => Err(DecimalError::NotAString("number")),
         FieldValue::Vector(_) => Err(DecimalError::NotAString("vector")),
+        FieldValue::NumberList(_) => Err(DecimalError::NotAString("number list")),
         FieldValue::StringList(_) => Err(DecimalError::NotAString("string list")),
         FieldValue::Int64(_) => Err(DecimalError::NotAString("integer")),
         FieldValue::Bool(_) => Err(DecimalError::NotAString("boolean")),

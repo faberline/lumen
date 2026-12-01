@@ -157,6 +157,8 @@ impl Engine {
         let Some(fi) = coll.fields.get(field_name) else {
             return false;
         };
+        let vector_form = value.vector_form();
+        let value: &FieldValue = &vector_form;
         match (fi, value) {
             (FieldIndex::Keyword(k), FieldValue::String(s)) => {
                 k.keyword_at(id).as_deref() == Some(s.as_str())
@@ -196,6 +198,8 @@ impl Engine {
         field_name: &str,
         value: &FieldValue,
     ) {
+        let vector_form = value.vector_form();
+        let value: &FieldValue = &vector_form;
         let checksum = match (coll.fields.get(field_name), value) {
             (Some(FieldIndex::Text { .. }), FieldValue::String(s)) => checksum_bytes(s.as_bytes()),
             (Some(FieldIndex::Vector { .. }), FieldValue::Vector(v)) => checksum_f32(v),

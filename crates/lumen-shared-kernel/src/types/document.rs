@@ -52,15 +52,19 @@ pub struct IndexItem {
 /// Polymorphic field value. Validated against the declared `FieldType`
 /// at index time; mismatches return 422.
 ///
-/// On the wire, `Vector` is a plain JSON `[f32]` array — `serde(untagged)`
-/// resolves the variant by JSON shape (string vs number vs list-of-string
-/// vs list-of-number). `true`/`false` is a boolean.
+/// On the wire, a number array decodes to `NumberList` (kept as `f64`); the
+/// write path turns it into `Vector` (`f32`) for a `vector` field with
+/// `FieldValue::vector_form`. An empty array stays `Vector`. `true`/`false`
+/// is a boolean.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(untagged)]
 pub enum FieldValue {
     String(String),
     Number(f64),
     Vector(Vec<f32>),
+    /// A JSON array of numbers, kept as `f64`. A `vector` field turns it into
+    /// `Vector` (f32) with `vector_form`; `multi` number fields keep it.
+    NumberList(Vec<f64>),
     StringList(Vec<String>),
     /// An integer beyond 2^53 that fits `i64`, kept exact. Decoded by the
     /// hand-written [`Deserialize`] below; never produced for smaller integers.
@@ -86,9 +90,10 @@ pub fn decode_integer<E: de::Error>(n: i128) -> Result<FieldValue, E> {
     }
 }
 
-/// One array element: a number (kept as `f32`, as `Vector` stores it) or a string.
+/// One array element: a number (kept as `f64`; a `vector` field narrows it to
+/// `f32` later) or a string.
 enum Element {
-    Number(f32),
+    Number(f64),
     String(String),
 }
 
@@ -112,15 +117,15 @@ impl<'de> Deserialize<'de> for Element {
             }
 
             fn visit_f64<E: de::Error>(self, value: f64) -> Result<Element, E> {
-                Ok(Element::Number(value as f32))
+                Ok(Element::Number(value))
             }
 
             fn visit_i64<E: de::Error>(self, value: i64) -> Result<Element, E> {
-                Ok(Element::Number(value as f32))
+                Ok(Element::Number(value as f64))
             }
 
             fn visit_u64<E: de::Error>(self, value: u64) -> Result<Element, E> {
-                Ok(Element::Number(value as f32))
+                Ok(Element::Number(value as f64))
             }
         }
 
@@ -192,7 +197,8 @@ impl<'de> Deserialize<'de> for FieldValue {
                 }
                 Ok(match kind {
                     Some(false) => FieldValue::StringList(strings),
-                    Some(true) | None => FieldValue::Vector(numbers),
+                    Some(true) => FieldValue::NumberList(numbers),
+                    None => FieldValue::Vector(Vec::new()),
                 })
             }
         }
@@ -206,11 +212,38 @@ impl FieldValue {
     pub fn is_missing(&self) -> bool {
         match self {
             FieldValue::Vector(v) => v.is_empty(),
+            FieldValue::NumberList(v) => v.is_empty(),
             FieldValue::StringList(v) => v.is_empty(),
             FieldValue::String(_)
             | FieldValue::Number(_)
             | FieldValue::Int64(_)
             | FieldValue::Bool(_) => false,
+        }
+    }
+
+    /// The form the write path stores for a `vector` field: `NumberList` becomes
+    /// `Vector` (each value cast with `as f32`, the same cast the decoder made
+    /// before); every other value is borrowed.
+    pub fn vector_form(&self) -> std::borrow::Cow<'_, FieldValue> {
+        match self {
+            FieldValue::NumberList(list) => std::borrow::Cow::Owned(FieldValue::Vector(
+                list.iter().map(|x| *x as f32).collect(),
+            )),
+            other => std::borrow::Cow::Borrowed(other),
+        }
+    }
+
+    /// The set view of a `NumberList`: sorted by `f64::total_cmp`, equal values
+    /// removed. `None` for any other variant.
+    pub fn number_list_set(&self) -> Option<Vec<f64>> {
+        match self {
+            FieldValue::NumberList(list) => {
+                let mut set = list.clone();
+                set.sort_by(|a, b| a.total_cmp(b));
+                set.dedup_by(|a, b| a.total_cmp(b).is_eq());
+                Some(set)
+            }
+            _ => None,
         }
     }
 

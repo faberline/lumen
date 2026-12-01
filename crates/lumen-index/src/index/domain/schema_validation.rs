@@ -56,7 +56,7 @@ pub(in crate::index) fn value_kind(v: &FieldValue) -> &'static str {
         FieldValue::Number(_) => "number",
         FieldValue::Int64(_) => "int64",
         FieldValue::Bool(_) => "boolean",
-        FieldValue::Vector(_) => "f32[]",
+        FieldValue::Vector(_) | FieldValue::NumberList(_) => "f32[]",
         FieldValue::StringList(_) => "string[]",
     }
 }
@@ -89,6 +89,8 @@ pub(in crate::index) fn validate_value(
     value: &FieldValue,
     field_name: &str,
 ) -> Result<()> {
+    let vector_form = value.vector_form();
+    let value: &FieldValue = &vector_form;
     if value.is_missing() && !matches!(fi, FieldIndex::Vector { .. }) {
         return Ok(());
     }
@@ -232,5 +234,41 @@ mod boolean_tests {
     fn boolean_field_spec_is_still_declared_not_indexed() {
         let err = FieldIndex::from_spec(&bool_field()).expect_err("boolean is not indexed yet");
         assert!(err.to_string().contains("boolean"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod number_list_tests {
+    use super::*;
+    use crate::index::domain::number_index::NumberIndex;
+    use crate::shared_kernel::types::schema::VectorMetric;
+
+    fn vector_field() -> FieldIndex {
+        let spec = FieldSpec {
+            field_type: FieldType::Vector,
+            analyzer: None,
+            multi: None,
+            dim: Some(3),
+            metric: Some(VectorMetric::Cosine),
+            backend: None,
+            quantize: None,
+            facetable: false,
+        };
+        FieldIndex::from_spec(&spec).unwrap()
+    }
+
+    #[test]
+    fn vector_field_accepts_a_number_list() {
+        let fi = vector_field();
+        assert!(validate_value(&fi, &FieldValue::NumberList(vec![0.5, 0.25, 0.125]), "v").is_ok());
+        assert!(validate_value(&fi, &FieldValue::NumberList(vec![0.5, 0.25]), "v").is_err());
+    }
+
+    #[test]
+    fn number_field_refuses_a_number_list_as_f32_array() {
+        let fi = FieldIndex::Number(NumberIndex::default());
+        let err = validate_value(&fi, &FieldValue::NumberList(vec![1.0]), "n")
+            .expect_err("a number list is not a number");
+        assert!(err.to_string().contains("f32[]"), "{err}");
     }
 }
