@@ -33,7 +33,9 @@ fn resolve_base_url_requires_explicit_url() {
 fn parse_field_value_prefers_json_then_falls_back_to_string() {
     assert!(matches!(parse_field_value("79"), FieldValue::Number(n) if n == 79.0));
     assert!(matches!(parse_field_value("acme"), FieldValue::String(s) if s == "acme"));
-    assert!(matches!(parse_field_value("[0.1,0.2,0.9]"), FieldValue::Vector(v) if v.len() == 3));
+    assert!(
+        matches!(parse_field_value("[0.1,0.2,0.9]"), FieldValue::NumberList(v) if v == vec![0.1f64, 0.2, 0.9])
+    );
     assert!(matches!(
         parse_field_value(r#"["a","b"]"#),
         FieldValue::StringList(v) if v == vec!["a".to_string(), "b".to_string()]
