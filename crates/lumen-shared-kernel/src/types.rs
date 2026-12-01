@@ -15,6 +15,7 @@ pub mod raft_role;
 pub mod schema;
 pub mod search;
 pub mod stats;
+pub mod timestamp;
 
 #[cfg(test)]
 mod tests;

@@ -60,6 +60,9 @@ pub(super) fn estimate_record_with_text_representation(
                     out.add_request_id(req.request_id.as_deref())?;
                     return Ok(out);
                 };
+                if skips_missing(spec, &item.value) {
+                    continue;
+                }
                 let field = match field_cost(
                     spec,
                     &item.value,
@@ -99,11 +102,16 @@ pub(super) fn estimate_record_with_text_representation(
                 let mut fields = Vec::with_capacity(doc.fields.len());
                 let mut sidecars: usize = doc.version.map(|_| 96).unwrap_or(0);
                 let mut invalid = false;
+                let mut missing: Vec<&str> = Vec::new();
                 for (name, value) in &doc.fields {
                     let Some(spec) = ctx.field_spec(collection_id, name) else {
                         invalid = true;
                         break;
                     };
+                    if skips_missing(spec, value) {
+                        missing.push(name.as_str());
+                        continue;
+                    }
                     if matches!(spec.field_type, FieldType::Text | FieldType::Vector) {
                         sidecars = sidecars
                             .checked_add(name.len() + 96)
@@ -132,7 +140,11 @@ pub(super) fn estimate_record_with_text_representation(
                     fields,
                     volatile_metadata_bytes: sidecars,
                 })?;
-                for name in doc.fields.keys() {
+                for name in doc
+                    .fields
+                    .keys()
+                    .filter(|name| !missing.contains(&name.as_str()))
+                {
                     out.add_change(&Change::Direct {
                         metadata_bytes: field_metadata_bytes(name)?,
                     })?;
@@ -140,7 +152,7 @@ pub(super) fn estimate_record_with_text_representation(
                 // Omitted declared-and-present fields become dirty tombstones.
                 let mut omitted = 0usize;
                 ctx.visit_coverage(collection_id, &doc.external_id, &mut |name| {
-                    if !doc.fields.contains_key(name) {
+                    if !doc.fields.contains_key(name) || missing.contains(&name) {
                         omitted = omitted.saturating_add(1);
                     }
                 });
@@ -262,6 +274,12 @@ fn charge_replace_invalid_prefix(
         })?;
     }
     Ok(())
+}
+
+/// An empty list on a non-vector field is a missing value: the write
+/// paths treat it as an omitted field, so it has no field cost.
+fn skips_missing(spec: &FieldSpec, value: &FieldValue) -> bool {
+    value.is_missing() && !matches!(spec.storage_type(), FieldType::Vector)
 }
 
 fn field_metadata_bytes(field: &str) -> Result<usize, NormalizeError> {

@@ -54,6 +54,10 @@ fn field_entry(field_type: FieldType) -> Value {
             "date",
             "calendar date YYYY-MM-DD; exact, range and sort (not indexed yet)",
         ),
+        FieldType::Timestamp => (
+            "timestamp",
+            "RFC 3339 UTC timestamp YYYY-MM-DDTHH:MM:SSZ, e.g. 2026-01-01T00:00:00Z; exact, range and sort (not indexed yet)",
+        ),
         FieldType::Set => (
             "set",
             "legacy name of keyword with `multi: true`; old schemas with this type still load",
@@ -106,7 +110,7 @@ fn field_entry(field_type: FieldType) -> Value {
         FieldType::Boolean => {
             object.insert("queries".into(), json!(["term"]));
         }
-        FieldType::Date => {
+        FieldType::Date | FieldType::Timestamp => {
             object.insert("queries".into(), json!(["term", "range", "sort"]));
         }
         FieldType::Set => {
