@@ -139,54 +139,82 @@ async fn new_template_revision_renders_partition_equal_to_replicas() {
 
 #[tokio::test]
 async fn interrupted_phases_keep_quorum_and_release_one_member() {
-    // (live partition, members, expected entry)
-    let rows: Vec<(u32, Vec<Member>, u32)> = vec![
+    // (live partition, members, expected entry, expected hold)
+    let rows: Vec<(u32, Vec<Member>, u32, bool)> = vec![
         // Partition at replicas: nothing released yet.
         (
             3,
             vec![(0, REV_A, true), (1, REV_A, true), (2, REV_A, true)],
             2,
+            false,
         ),
         // Partition at 2: ordinal 2 is on the new revision and ready.
         (
             2,
             vec![(0, REV_A, true), (1, REV_A, true), (2, REV_B, true)],
             1,
+            false,
         ),
         // Partition at 1: ordinals 1 and 2 are on the new revision.
         (
             1,
             vec![(0, REV_A, true), (1, REV_B, true), (2, REV_B, true)],
             0,
+            false,
         ),
         // Partition at 0: every ordinal is on the new revision.
         (
             0,
             vec![(0, REV_B, true), (1, REV_B, true), (2, REV_B, true)],
             0,
+            false,
+        ),
+        // Partition at 2, ordinal 2 released but not Ready: in flight, hold.
+        (
+            2,
+            vec![(0, REV_A, true), (1, REV_A, true), (2, REV_B, false)],
+            2,
+            true,
+        ),
+        // Partition at 1, ordinal 1 released but not Ready: in flight, hold.
+        (
+            1,
+            vec![(0, REV_A, true), (1, REV_B, false), (2, REV_B, true)],
+            1,
+            true,
+        ),
+        // Partition at 0, ordinal 0 released but not Ready: in flight, hold.
+        (
+            0,
+            vec![(0, REV_B, false), (1, REV_B, true), (2, REV_B, true)],
+            0,
+            true,
         ),
     ];
-    for (partition, members, expected) in rows {
+    for (partition, members, expected, expected_hold) in rows {
         let observer =
             FakeRolloutObserver::with(vec![("search", live(partition, REV_A, REV_B, &members))]);
         let plan = plan_for(&observer, 1).await;
         let entry = *plan.partitions.0.get("search").expect("entry");
 
         assert_eq!(entry, expected, "partition {partition}");
+        assert_eq!(plan.hold.is_some(), expected_hold, "partition {partition}");
         // At most one step down per reconcile: never two members released.
         assert!(
             entry + 1 >= partition,
             "partition {partition} released more than one member to {entry}"
         );
-        // No second member is released while one is in flight.
-        let in_flight = members
-            .iter()
-            .filter(|(ordinal, revision, ready)| *ordinal >= entry && *revision == REV_B && !*ready)
-            .count();
-        assert!(
-            in_flight <= 1,
-            "partition {partition}: {in_flight} in flight"
-        );
+        // While a released member (ordinal >= partition, new revision) is not Ready,
+        // the plan holds at the live partition: no second member is released.
+        let in_flight = members.iter().any(|(ordinal, revision, ready)| {
+            *ordinal >= partition && *revision == REV_B && !*ready
+        });
+        if in_flight {
+            assert_eq!(
+                entry, partition,
+                "partition {partition}: released while in flight"
+            );
+        }
     }
 }
 
