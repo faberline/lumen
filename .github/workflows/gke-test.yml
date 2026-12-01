@@ -356,9 +356,9 @@ jobs:
       id-token: write
       contents: read
       packages: read
-    uses: faberline/aw/.github/workflows/gke-test.yml@6a276259484b2473c5a4ac9f46aa5d2fe1093e53
+    uses: faberline/aw/.github/workflows/gke-test.yml@925eee5ec1ae48b61e6abb27a77c4f6c1e97e123
     with:
-      aw-ref: 6a276259484b2473c5a4ac9f46aa5d2fe1093e53
+      aw-ref: 925eee5ec1ae48b61e6abb27a77c4f6c1e97e123
       image: ${{ needs.resolve.outputs.image }}
       image-name: ghcr.io/faberline/lumen
       namespace: lumen
