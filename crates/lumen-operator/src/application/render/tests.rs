@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use kube::api::ObjectMeta;
 use serde_json::{json, Value};
 
-use super::render;
+use super::{render, render_with_partitions, RolloutPartitions};
 use crate::application::render::restart_hash::{canonical_input, restart_required_hash};
 use crate::domain::lumen_spec::{
     serving::{AuthMode, LogFormat, ServingSpec},
@@ -1111,4 +1111,58 @@ fn serving_statefulset_without_zones_renders_no_node_affinity() {
         .find(|s| s["topologyKey"] == "topology.kubernetes.io/zone")
         .expect("zone spread");
     assert_eq!(zone_spread["whenUnsatisfiable"], "ScheduleAnyway");
+}
+
+fn partitions_of(entries: &[(&str, u32)]) -> RolloutPartitions {
+    RolloutPartitions(
+        entries
+            .iter()
+            .map(|(name, partition)| (name.to_string(), *partition))
+            .collect(),
+    )
+}
+
+fn statefulset_named(objects: &[Value], name: &str) -> Value {
+    objects
+        .iter()
+        .find(|object| object["kind"] == "StatefulSet" && object["metadata"]["name"] == name)
+        .unwrap_or_else(|| panic!("rendered StatefulSet {name}"))
+        .clone()
+}
+
+#[test]
+fn partition_entry_renders_rolling_update_partition() {
+    let mut lumen = replicated(3);
+    lumen.spec.shard_count = 2;
+    let partitions = partitions_of(&[("search-s0", 2)]);
+    let objects = render_with_partitions(&lumen, None, &partitions).expect("render");
+
+    assert_eq!(
+        statefulset_named(&objects, "search-s0")["spec"]["updateStrategy"],
+        json!({ "type": "RollingUpdate", "rollingUpdate": { "partition": 2 } })
+    );
+    assert_eq!(
+        statefulset_named(&objects, "search-s1")["spec"]["updateStrategy"],
+        json!({ "type": "RollingUpdate" })
+    );
+}
+
+#[test]
+fn no_entry_renders_the_current_strategy() {
+    let lumen = replicated(3);
+    let with_none = render_with_partitions(&lumen, None, &RolloutPartitions::default())
+        .expect("render with partitions");
+    assert_eq!(with_none, render(&lumen).expect("render"));
+}
+
+#[test]
+fn single_member_runtime_never_gets_a_partition() {
+    let lumen = single_replica();
+    let partitions = partitions_of(&[("search", 1)]);
+    let objects = render_with_partitions(&lumen, None, &partitions).expect("render");
+
+    assert_eq!(
+        statefulset_named(&objects, "search")["spec"]["updateStrategy"],
+        json!({ "type": "RollingUpdate" })
+    );
 }

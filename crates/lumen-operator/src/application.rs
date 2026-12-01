@@ -6,6 +6,7 @@ pub mod capacity_catalog;
 pub mod certificate;
 pub mod fleet_reconcile;
 pub mod leader_last_rollout;
+pub mod member_rollout;
 pub mod reconcile;
 pub mod render;
 pub mod reshard_driver;
