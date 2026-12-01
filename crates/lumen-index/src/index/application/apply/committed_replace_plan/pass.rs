@@ -115,6 +115,13 @@ pub(in crate::index::application::apply) fn plan<V: ReplacePlanView>(
                 });
                 break;
             };
+            // A missing (empty-list) value of a non-vector field is the same as an
+            // omitted field: it is not supplied, so the old value is dropped below
+            // and nothing is written. A Vector field keeps its dimension check.
+            if item.value.is_missing() && kind != FieldType::Vector {
+                supplied.remove(item.field);
+                continue;
+            }
             match validate_borrowed(
                 *ordinal,
                 kind,
