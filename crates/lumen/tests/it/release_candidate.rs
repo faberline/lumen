@@ -50,7 +50,7 @@ const WORKFLOW_BYTES_SHA256: &str =
     "4753502b6f146a34fdc9e8e8b36f63facd852208aeaf320183bf6250900de38f";
 /// .github/workflows/gke-test.yml, which the gke-e2e job calls: deploy only.
 const GKE_TEST_WORKFLOW_BYTES_SHA256: &str =
-    "77987b4cce471b6ec5faf3e49f4e9a8242c12507e7885f0227d4c69c1fe3e8eb";
+    "4662c44fd1275130b8ece412e829811ae5a5f7d806906860c214ce1dc83e4906";
 /// The Rust suites the GKE test Job runs, which decide pass or fail.
 const E2E_SUITE_BYTES_SHA256: &[(&str, &str)] = &[
     (
@@ -639,8 +639,8 @@ fn validate_e2e_semantics(sources: &E2eSources) -> Result<(), Finding> {
         r#"echo "E2E_EXPECTED_GIT_SHA=${git_sha}""#,
         "fail-fast: false",
         "suite: ${{ fromJSON(needs.resolve.outputs.suites) }}",
-        "uses: faberline/aw/.github/workflows/gke-test.yml@6a276259484b2473c5a4ac9f46aa5d2fe1093e53",
-        "aw-ref: 6a276259484b2473c5a4ac9f46aa5d2fe1093e53",
+        "uses: faberline/aw/.github/workflows/gke-test.yml@925eee5ec1ae48b61e6abb27a77c4f6c1e97e123",
+        "aw-ref: 925eee5ec1ae48b61e6abb27a77c4f6c1e97e123",
         "image: ${{ needs.resolve.outputs.image }}",
         "test-job: k8s/gke-test-job/${{ matrix.suite }}",
         "test-env: ${{ needs.resolve.outputs.test-env }}",
@@ -3337,7 +3337,7 @@ fn gke_deploy_mutations_fail_without_hash_oracle() {
         ),
         (
             "deploy workflow moved",
-            "uses: faberline/aw/.github/workflows/gke-test.yml@6a276259484b2473c5a4ac9f46aa5d2fe1093e53",
+            "uses: faberline/aw/.github/workflows/gke-test.yml@925eee5ec1ae48b61e6abb27a77c4f6c1e97e123",
             "uses: faberline/aw/.github/workflows/gke-test.yml@dev",
         ),
     ] {
