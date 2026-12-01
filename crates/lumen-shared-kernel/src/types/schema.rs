@@ -92,6 +92,10 @@ pub enum FieldType {
     /// Calendar date, exact, range and sort. Its index is not built yet: a schema that
     /// declares a `date` field is refused at index build (see #411).
     Date,
+    /// Timestamp in RFC 3339 form with the suffix Z, exact, range and sort. Its index is not
+    /// built yet: a schema that declares a `timestamp` field is refused at index build (see the
+    /// index slice of #289).
+    Timestamp,
 }
 
 /// Operations a field type can truthfully expose to clients. This is shared by
@@ -110,7 +114,7 @@ pub struct FieldCapabilities {
 }
 
 impl FieldType {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Text,
         Self::Keyword,
         Self::Number,
@@ -120,6 +124,7 @@ impl FieldType {
         Self::Hash,
         Self::Boolean,
         Self::Date,
+        Self::Timestamp,
     ];
 
     pub const fn capabilities(self) -> FieldCapabilities {
@@ -204,7 +209,7 @@ impl FieldType {
                 vector_search: false,
                 hamming: false,
             },
-            Self::Date => FieldCapabilities {
+            Self::Date | Self::Timestamp => FieldCapabilities {
                 bm25: false,
                 exact: true,
                 prefix: false,

@@ -296,7 +296,7 @@ fn boolean_field_type_parses_and_is_exact_only() {
         FieldType::Boolean
     );
     assert!(FieldType::ALL.contains(&FieldType::Boolean));
-    assert_eq!(FieldType::ALL.len(), 9);
+    assert_eq!(FieldType::ALL.len(), 10);
     assert_eq!(
         FieldType::Boolean.capabilities(),
         FieldCapabilities {
@@ -359,7 +359,7 @@ fn date_field_type_parses_with_exact_range_and_sort() {
         FieldType::Date
     );
     assert!(FieldType::ALL.contains(&FieldType::Date));
-    assert_eq!(FieldType::ALL.len(), 9);
+    assert_eq!(FieldType::ALL.len(), 10);
     assert_eq!(
         FieldType::Date.capabilities(),
         FieldCapabilities {
@@ -537,5 +537,24 @@ fn batch_search_item_requires_a_string_collection() {
     assert!(
         wrong_type.to_string().contains("collection"),
         "{wrong_type}"
+    );
+}
+
+#[test]
+fn timestamp_field_type_parses_with_exact_range_and_sort() {
+    use crate::types::schema::FieldType;
+    assert_eq!(
+        serde_json::from_str::<FieldType>("\"timestamp\"").expect("timestamp parses"),
+        FieldType::Timestamp
+    );
+    assert_eq!(
+        serde_json::to_string(&FieldType::Timestamp).unwrap(),
+        "\"timestamp\""
+    );
+    assert!(FieldType::ALL.contains(&FieldType::Timestamp));
+    assert_eq!(FieldType::ALL.len(), 10);
+    assert_eq!(
+        FieldType::Timestamp.capabilities(),
+        FieldType::Date.capabilities()
     );
 }
