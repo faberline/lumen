@@ -319,7 +319,18 @@ fn field_catalog_matches_the_real_enums() {
     // Exactly the FieldType enum variants (lowercase wire form), in order.
     assert_eq!(
         types,
-        ["text", "keyword", "number", "int64", "set", "vector", "hash", "boolean", "date"],
+        [
+            "text",
+            "keyword",
+            "number",
+            "int64",
+            "set",
+            "vector",
+            "hash",
+            "boolean",
+            "date",
+            "timestamp"
+        ],
         "field types track the FieldType enum"
     );
 
@@ -1227,6 +1238,7 @@ fn dx_field_catalog_matches_runtime_field_capabilities() {
             FieldType::Hash => "hash",
             FieldType::Boolean => "boolean",
             FieldType::Date => "date",
+            FieldType::Timestamp => "timestamp",
         };
         let entry = fields
             .iter()
@@ -1861,8 +1873,19 @@ fn openapi_field_type_schema_names_the_float64_alias() {
     );
     assert_eq!(
         field_type["enum"],
-        json!(["text", "keyword", "number", "int64", "set", "vector", "hash", "boolean", "date"]),
-        "the enum keeps the nine type names"
+        json!([
+            "text",
+            "keyword",
+            "number",
+            "int64",
+            "set",
+            "vector",
+            "hash",
+            "boolean",
+            "date",
+            "timestamp"
+        ]),
+        "the enum keeps the ten type names"
     );
 }
 
