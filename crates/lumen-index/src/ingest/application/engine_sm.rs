@@ -23,6 +23,7 @@ use crate::index::application::admission::record_reservation::RecordReservation;
 use crate::index::application::admission::{RecordAdmissionError, RepriceRecord};
 use crate::index::application::engine::{raft_dispatch::ApplyOutcome, Engine};
 use crate::ingest::domain::change_budget::AdmissionError;
+use crate::ingest::domain::ledger_command::LedgerCommand;
 use crate::ingest::domain::wal_record::WalRecord;
 use crate::persistence::infrastructure::segment_rdb_store::SegmentRdbStore;
 use crate::shared_kernel::log_entry::RaftLogEntry;
@@ -174,6 +175,21 @@ impl EngineSm {
             entry: record.entry,
             reservation,
         })
+    }
+
+    /// Applies one committed ledger command (`LILC`) under the same lease and
+    /// watermarks as a data record. A `LedgerError` is an outcome, not a failure.
+    fn apply_ledger(&self, index: u64, command: &[u8]) -> Result<()> {
+        // An undecodable committed record is a real failure: the caller marks the state machine failed.
+        let command = LedgerCommand::decode(command)?;
+        let lease = self.engine.capture_barrier.apply();
+        let outcome = self.engine.apply_ledger_command(command);
+        let mut outcomes = self.outcomes.lock().expect("outcomes poisoned");
+        outcomes.insert(index, outcome);
+        outcomes.advance(index);
+        lease.advance_sequence(index);
+        self.applied.store(index, Ordering::Release);
+        Ok(())
     }
 
     fn apply_record(&self, index: u64, mut record: AdmittedRaftRecord) -> Result<()> {
