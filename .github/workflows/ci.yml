@@ -190,7 +190,7 @@ jobs:
         run: |
           python3 scripts/ci/profraw_prune.py --dir target/llvm-cov-target --profdata "$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-profdata"
       - run: cargo llvm-cov report --json --summary-only --output-path target/coverage.json
-      - uses: faberline/aw/.github/actions/coverage@6a276259484b2473c5a4ac9f46aa5d2fe1093e53 # S8
+      - uses: faberline/aw/.github/actions/coverage@925eee5ec1ae48b61e6abb27a77c4f6c1e97e123 # S8
         with:
           summary: target/coverage.json
       - name: Publish the least covered files as a check run
@@ -479,9 +479,9 @@ jobs:
       id-token: write
       contents: read
       packages: read
-    uses: faberline/aw/.github/workflows/gke-test.yml@6a276259484b2473c5a4ac9f46aa5d2fe1093e53
+    uses: faberline/aw/.github/workflows/gke-test.yml@925eee5ec1ae48b61e6abb27a77c4f6c1e97e123
     with:
-      aw-ref: 6a276259484b2473c5a4ac9f46aa5d2fe1093e53
+      aw-ref: 925eee5ec1ae48b61e6abb27a77c4f6c1e97e123
       image: ${{ needs.e2e-client.outputs.product-image }}
       image-name: ghcr.io/faberline/lumen
       namespace: lumen
