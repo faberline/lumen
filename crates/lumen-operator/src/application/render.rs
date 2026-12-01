@@ -36,6 +36,8 @@ use crate::application::render::serving_statefulset::{serving_statefulsets, shar
 use crate::domain::lumen_spec::Lumen;
 use service_k8s::render::stateful_instance::StatefulInstanceError;
 
+pub use crate::application::member_rollout::RolloutPartitions;
+
 const APP: &str = "lumen";
 
 const MANAGER: &str = "lumen-operator";
@@ -220,7 +222,7 @@ pub(crate) fn hpa_labels(lumen: &Lumen) -> std::collections::BTreeMap<String, St
 /// scale-out would create uncoordinated copies, while raft-HA needs a
 /// membership-aware whole-layer transition before changing pod count.
 pub fn render(lumen: &Lumen) -> Result<Vec<Value>, StatefulInstanceError> {
-    render_with_profile_opt(lumen, None)
+    render_with_profile_opt(lumen, None, &RolloutPartitions::default())
 }
 
 /// Render child objects using an explicitly resolved capacity profile.
@@ -228,12 +230,23 @@ pub fn render_with_profile(
     lumen: &Lumen,
     profile: &crate::domain::capacity::preflight::ResolvedProfile,
 ) -> Result<Vec<Value>, StatefulInstanceError> {
-    render_with_profile_opt(lumen, Some(profile))
+    render_with_profile_opt(lumen, Some(profile), &RolloutPartitions::default())
+}
+
+/// Render child objects with a `rollingUpdate.partition` per StatefulSet name.
+/// A name without an entry renders as it does without partitions.
+pub fn render_with_partitions(
+    lumen: &Lumen,
+    profile: Option<&crate::domain::capacity::preflight::ResolvedProfile>,
+    partitions: &RolloutPartitions,
+) -> Result<Vec<Value>, StatefulInstanceError> {
+    render_with_profile_opt(lumen, profile, partitions)
 }
 
 fn render_with_profile_opt(
     lumen: &Lumen,
     profile: Option<&crate::domain::capacity::preflight::ResolvedProfile>,
+    partitions: &RolloutPartitions,
 ) -> Result<Vec<Value>, StatefulInstanceError> {
     let name = instance(lumen);
     let ns = namespace(lumen);
@@ -252,7 +265,9 @@ fn render_with_profile_opt(
     attach_service_account_annotations(&mut bsa, &lumen.spec.service_account_annotations);
     out.push(bsa);
     out.push(serving_configmap(lumen, &cx));
-    out.extend(serving_statefulsets(lumen, &cx, &headless, profile)?);
+    out.extend(serving_statefulsets(
+        lumen, &cx, &headless, profile, partitions,
+    )?);
     out.extend([
         render::headless_service_with_ports(
             &cx,

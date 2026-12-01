@@ -6,6 +6,7 @@ use service_k8s::render::{self, RenderCtx, ServiceStatefulSet, WorkloadVolumeCla
 
 use std::collections::BTreeMap;
 
+use crate::application::member_rollout::RolloutPartitions;
 use crate::application::render::restart_hash::restart_required_hash;
 use crate::application::render::serving_config::serving_env;
 use crate::application::render::{
@@ -299,14 +300,40 @@ pub(super) fn serving_statefulsets(
     cx: &RenderCtx<'_>,
     headless: &str,
     profile: Option<&crate::domain::capacity::preflight::ResolvedProfile>,
+    partitions: &RolloutPartitions,
 ) -> Result<Vec<Value>, StatefulInstanceError> {
     let base = serving_statefulset(lumen, cx, headless, profile)?;
     if lumen.spec.shard_count <= 1 {
-        return Ok(vec![base]);
+        let mut single = base;
+        apply_partition(&mut single, lumen, partitions);
+        return Ok(vec![single]);
     }
     Ok((0..lumen.spec.shard_count)
-        .map(|shard| shard_statefulset(base.clone(), lumen, cx, shard))
+        .map(|shard| {
+            let mut sts = shard_statefulset(base.clone(), lumen, cx, shard);
+            apply_partition(&mut sts, lumen, partitions);
+            sts
+        })
         .collect())
+}
+
+/// Sets the `RollingUpdate` partition of the StatefulSet whose name has an
+/// entry. A runtime of one member never gets a partition, and a name with no
+/// entry keeps the strategy it already has.
+fn apply_partition(sts: &mut Value, lumen: &Lumen, partitions: &RolloutPartitions) {
+    if lumen.spec.replicas_per_shard <= 1 {
+        return;
+    }
+    let partition = sts["metadata"]["name"]
+        .as_str()
+        .and_then(|name| partitions.0.get(name))
+        .copied();
+    if let Some(partition) = partition {
+        sts["spec"]["updateStrategy"] = json!({
+            "type": "RollingUpdate",
+            "rollingUpdate": { "partition": partition },
+        });
+    }
 }
 
 /// The selector of one shard: the immutable runtime selector plus the shard
