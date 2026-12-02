@@ -154,7 +154,8 @@ impl<'de> Deserialize<'de> for TrackTotal {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct SearchHit {
     pub external_id: String,
-    pub score: f32,
+    #[serde(default)]
+    pub score: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -403,5 +404,26 @@ mod tests {
         assert!(TrackTotal::Exact.is_exact());
         assert!(!TrackTotal::None.is_exact());
         assert!(!TrackTotal::UpTo { limit: 1 }.is_exact());
+    }
+
+    #[test]
+    fn search_hit_score_null_and_missing_parse_to_none() {
+        let null: SearchHit = serde_json::from_str(r#"{"external_id":"a","score":null}"#).unwrap();
+        assert_eq!(null.score, None);
+        let missing: SearchHit = serde_json::from_str(r#"{"external_id":"a"}"#).unwrap();
+        assert_eq!(missing.score, None);
+        let scored = serde_json::to_string(&SearchHit {
+            external_id: "a".into(),
+            score: Some(1.5),
+        })
+        .unwrap();
+        assert_eq!(scored, r#"{"external_id":"a","score":1.5}"#);
+        // Negative control: `None` must write `null`, never skip the key.
+        let none = serde_json::to_string(&SearchHit {
+            external_id: "a".into(),
+            score: None,
+        })
+        .unwrap();
+        assert_eq!(none, r#"{"external_id":"a","score":null}"#);
     }
 }

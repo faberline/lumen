@@ -176,11 +176,11 @@ async fn topology_revision_merged_score_order_and_total_sum() {
                 hits: vec![
                     SearchHit {
                         external_id: "doc-remote-high".into(),
-                        score: 5.0,
+                        score: Some(5.0),
                     },
                     SearchHit {
                         external_id: "doc-remote-low".into(),
-                        score: 0.1,
+                        score: Some(0.1),
                     },
                 ],
                 total: 2,
@@ -224,7 +224,7 @@ async fn topology_revision_different_map_version_scatter_still_succeeds() {
             Json(SearchResponse {
                 hits: vec![SearchHit {
                     external_id: "doc-remote".into(),
-                    score: 2.0,
+                    score: Some(2.0),
                 }],
                 total: 1,
                 cursor: None,
@@ -386,7 +386,7 @@ async fn cross_collection_independence() {
             Json(SearchResponse {
                 hits: vec![SearchHit {
                     external_id: "doc-remote-a".into(),
-                    score: 3.0,
+                    score: Some(3.0),
                 }],
                 total: 1,
                 cursor: None,
@@ -448,7 +448,7 @@ async fn cancellation_aborted_future_leaves_router_usable() {
                 Json(SearchResponse {
                     hits: vec![SearchHit {
                         external_id: "doc-remote".into(),
-                        score: 4.0,
+                        score: Some(4.0),
                     }],
                     total: 1,
                     cursor: None,
@@ -483,7 +483,7 @@ async fn cancellation_aborted_future_leaves_router_usable() {
             Json(SearchResponse {
                 hits: vec![SearchHit {
                     external_id: "doc-remote-fast".into(),
-                    score: 2.0,
+                    score: Some(2.0),
                 }],
                 total: 1,
                 cursor: None,

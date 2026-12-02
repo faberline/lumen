@@ -10,6 +10,7 @@ fn score_of(hits: &[SearchHit], eid: &str) -> f32 {
         .find(|h| h.external_id == eid)
         .unwrap_or_else(|| panic!("eid {eid} not in hits"))
         .score
+        .expect("scored hit")
 }
 
 mod eval;

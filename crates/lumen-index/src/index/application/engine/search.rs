@@ -182,7 +182,7 @@ impl Engine {
                         .into_iter()
                         .map(|val| SearchHit {
                             external_id: val,
-                            score: 1.0,
+                            score: Some(1.0),
                         })
                         .collect();
                     let total = hits.len() as u64; // lower bound (track_total=false)
@@ -240,7 +240,7 @@ impl Engine {
                 .take(limit)
                 .map(|(val, score)| SearchHit {
                     external_id: val.to_string(),
-                    score,
+                    score: Some(score),
                 })
                 .collect();
             let next_offset = offset + hits.len();
@@ -351,11 +351,13 @@ impl Engine {
                 .take(limit)
                 .map(|candidate| SearchHit {
                     external_id: candidate.external_id,
-                    score: candidate
-                        .tuple
-                        .iter()
-                        .find_map(|v| v.as_ref().map(sort_score))
-                        .unwrap_or(0.0),
+                    score: Some(
+                        candidate
+                            .tuple
+                            .iter()
+                            .find_map(|v| v.as_ref().map(sort_score))
+                            .unwrap_or(0.0),
+                    ),
                 })
                 .collect();
             let next_offset = offset + hits.len();
@@ -482,7 +484,7 @@ impl Engine {
             .iter()
             .map(|(id, score)| SearchHit {
                 external_id: interner.resolve(*id).to_string(),
-                score: *score,
+                score: Some(*score),
             })
             .collect();
 
@@ -521,7 +523,10 @@ impl Engine {
                 }
                 PlanKind::ScoreRanked if hits.len() == limit => {
                     let last = hits.last().expect("non-empty hits");
-                    Some(make_score_cursor(last.score, &last.external_id))
+                    Some(make_score_cursor(
+                        last.score.unwrap_or(0.0),
+                        &last.external_id,
+                    ))
                 }
                 PlanKind::Posting => {
                     let next_offset = offset + hits.len();

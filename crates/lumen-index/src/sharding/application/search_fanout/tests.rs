@@ -160,8 +160,49 @@ fn search_resp<const N: usize>(hits: [SearchHit; N], total: u64) -> SearchRespon
 fn hit(external_id: &str, score: f32) -> SearchHit {
     SearchHit {
         external_id: external_id.into(),
-        score,
+        score: Some(score),
     }
+}
+
+fn hit_none(external_id: &str) -> SearchHit {
+    SearchHit {
+        external_id: external_id.into(),
+        score: None,
+    }
+}
+
+#[test]
+fn merge_shard_search_responses_some_scores_rank_desc_then_external_id_unchanged() {
+    let mut req = search_req(None);
+    req.limit = 4;
+    let resp = merge_shard_search_responses(
+        &req,
+        [
+            search_resp([hit("b", 2.0), hit("d", 1.0)], 2),
+            search_resp([hit("a", 2.0), hit("c", 3.0)], 2),
+        ],
+        0,
+        |_, _| None,
+    );
+    let ids: Vec<_> = resp.hits.iter().map(|h| h.external_id.as_str()).collect();
+    assert_eq!(ids, ["c", "a", "b", "d"]);
+}
+
+#[test]
+fn merge_shard_search_responses_none_scores_rank_by_external_id() {
+    let mut req = search_req(None);
+    req.limit = 4;
+    let resp = merge_shard_search_responses(
+        &req,
+        [
+            search_resp([hit_none("b"), hit_none("d")], 2),
+            search_resp([hit_none("a"), hit_none("c")], 2),
+        ],
+        0,
+        |_, _| None,
+    );
+    let ids: Vec<_> = resp.hits.iter().map(|h| h.external_id.as_str()).collect();
+    assert_eq!(ids, ["a", "b", "c", "d"]);
 }
 
 #[test]
@@ -204,7 +245,7 @@ fn merge_shard_search_responses_duplicate_external_id_retains_higher_score() {
 
     let ids: Vec<_> = resp.hits.iter().map(|h| h.external_id.as_str()).collect();
     assert_eq!(ids, ["dup", "unique"]);
-    assert_eq!(resp.hits[0].score, 3.5);
+    assert_eq!(resp.hits[0].score, Some(3.5));
     // Total documents shard totals sum (1 + 2 = 3).
     assert_eq!(resp.total, 3);
 }
