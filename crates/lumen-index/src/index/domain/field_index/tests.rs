@@ -187,9 +187,8 @@ fn boolean_schema_is_accepted_by_validate_schema() {
     );
 }
 
-#[test]
-fn boolean_spec_is_refused_with_not_indexed_yet() {
-    let spec = crate::shared_kernel::types::schema::FieldSpec {
+fn boolean_spec() -> crate::shared_kernel::types::schema::FieldSpec {
+    crate::shared_kernel::types::schema::FieldSpec {
         field_type: crate::shared_kernel::types::schema::FieldType::Boolean,
         analyzer: None,
         multi: None,
@@ -198,14 +197,168 @@ fn boolean_spec_is_refused_with_not_indexed_yet() {
         backend: None,
         quantize: None,
         facetable: false,
-    };
-    let Err(err) = super::FieldIndex::from_spec(&spec) else {
-        panic!("boolean must be refused until #394");
-    };
-    assert!(
-        err.to_string().contains("not indexed yet"),
-        "error should say not indexed yet: {err}"
+    }
+}
+
+#[test]
+fn boolean_spec_builds_a_boolean_index() {
+    let fi =
+        super::FieldIndex::from_spec(&boolean_spec()).expect("a boolean field builds an index");
+    assert!(matches!(fi, super::FieldIndex::Boolean(_)));
+    assert_eq!(
+        fi.field_type(),
+        crate::shared_kernel::types::schema::FieldType::Boolean
     );
+    assert_eq!(fi.bytes(), 0);
+}
+
+#[test]
+fn boolean_open_from_segment_needs_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let fi = super::FieldIndex::open_from_segment(&boolean_spec(), dir.path(), "flag", None, false)
+        .expect("a boolean field opens without a segment file");
+    assert!(matches!(fi, super::FieldIndex::Boolean(_)));
+}
+
+#[test]
+fn boolean_seal_checkpoint_and_snapshot_return_a_typed_error() {
+    let mut fi = super::FieldIndex::from_spec(&boolean_spec()).unwrap();
+    if let super::FieldIndex::Boolean(b) = &mut fi {
+        b.insert(1, true);
+    }
+    let dir = tempfile::tempdir().unwrap();
+
+    let Err(err) = fi.write_segment_borrowed("flag", dir.path(), 2, 1, &|_| true) else {
+        panic!("a boolean segment write must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+
+    let Err(err) = fi.seal_to_segment("flag", dir.path(), 2, 1, &|_| true) else {
+        panic!("a boolean seal must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+
+    let interner = crate::index::domain::interner::Interner::default();
+    let Err(err) = fi.to_snapshot(&interner, &[1]) else {
+        panic!("a boolean snapshot must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+
+    assert!(
+        !dir.path().join("flag.lseg").exists(),
+        "no boolean file format is written"
+    );
+}
+
+/// A collection with a boolean field: its snapshot and its seal return the typed
+/// "not supported yet" error, and no boolean file is written.
+#[test]
+fn boolean_collection_seal_and_snapshot_return_a_typed_error() {
+    use crate::index::domain::collection::Collection;
+    use crate::shared_kernel::types::schema::FieldType;
+
+    let mut schema = std::collections::BTreeMap::new();
+    schema.insert(
+        "k".to_owned(),
+        crate::shared_kernel::types::schema::FieldSpec {
+            field_type: FieldType::Keyword,
+            ..boolean_spec()
+        },
+    );
+    schema.insert("flag".to_owned(), boolean_spec());
+    let mut collection = Collection::new(schema).expect("a collection with a boolean field");
+    if let Some(super::FieldIndex::Boolean(b)) = collection.fields.get_mut("flag") {
+        b.insert(1, true);
+    }
+
+    let Err(err) = collection.to_snapshot() else {
+        panic!("a collection snapshot with a boolean field must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let Err(err) = collection.seal_to_segments(dir.path(), 1) else {
+        panic!("a collection seal with a boolean field must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+    assert!(
+        !dir.path().join("flag.lseg").exists(),
+        "no boolean file format is written"
+    );
+}
+
+/// Negative control: the scalar field types still build the variant they built before.
+#[test]
+fn scalar_field_types_still_build_as_before() {
+    use crate::shared_kernel::types::schema::{
+        Analyzer, FieldSpec, FieldType, VectorBackend, VectorMetric,
+    };
+    let base = || FieldSpec {
+        field_type: FieldType::Keyword,
+        analyzer: None,
+        multi: None,
+        dim: None,
+        metric: None,
+        backend: None,
+        quantize: None,
+        facetable: false,
+    };
+    let cases = vec![
+        (
+            FieldSpec {
+                field_type: FieldType::Keyword,
+                ..base()
+            },
+            "Keyword",
+        ),
+        (
+            FieldSpec {
+                field_type: FieldType::Number,
+                ..base()
+            },
+            "Number",
+        ),
+        (
+            FieldSpec {
+                field_type: FieldType::Set,
+                ..base()
+            },
+            "Set",
+        ),
+        (
+            FieldSpec {
+                field_type: FieldType::Text,
+                analyzer: Some(Analyzer::WhitespaceLower),
+                ..base()
+            },
+            "Text",
+        ),
+        (
+            FieldSpec {
+                field_type: FieldType::Hash,
+                ..base()
+            },
+            "Hash",
+        ),
+        (
+            FieldSpec {
+                field_type: FieldType::Vector,
+                dim: Some(4),
+                metric: Some(VectorMetric::L2),
+                backend: Some(VectorBackend::FlatCpu),
+                ..base()
+            },
+            "Vector",
+        ),
+    ];
+    for (spec, name) in cases {
+        let fi = super::FieldIndex::from_spec(&spec)
+            .unwrap_or_else(|err| panic!("{name} must still build: {err}"));
+        assert!(
+            format!("{fi:?}").starts_with(name),
+            "{name} must build the {name} variant, got {fi:?}"
+        );
+    }
 }
 
 /// Negative control: a keyword + multi spec that skips `normalize` must still

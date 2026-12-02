@@ -229,8 +229,8 @@ mod boolean_tests {
     }
 
     #[test]
-    fn boolean_field_spec_is_still_declared_not_indexed() {
-        let err = FieldIndex::from_spec(&bool_field()).expect_err("boolean is not indexed yet");
-        assert!(err.to_string().contains("boolean"), "{err}");
+    fn boolean_field_spec_builds_an_index() {
+        let fi = FieldIndex::from_spec(&bool_field()).expect("a boolean field builds an index");
+        assert!(matches!(fi, FieldIndex::Boolean(_)));
     }
 }

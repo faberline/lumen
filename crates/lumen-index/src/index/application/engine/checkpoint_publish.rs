@@ -186,7 +186,7 @@ impl Engine {
                         FieldIndex::Set(index) => &index.segment,
                         FieldIndex::Hash(index) => &index.segment,
                         FieldIndex::Text { idx, .. } => &idx.segment,
-                        FieldIndex::Vector { .. } => continue,
+                        FieldIndex::Vector { .. } | FieldIndex::Boolean(_) => continue,
                     };
                     let view = if let Some(publication) = capture
                         .scalar_publications
