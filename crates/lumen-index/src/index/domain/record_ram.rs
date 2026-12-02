@@ -96,6 +96,7 @@ pub fn estimate_record_decode_peak(entry: &RaftLogEntry) -> Result<usize, Record
     let content = |value: &FieldValue| -> Result<usize, RecordRamError> {
         let count = match value {
             FieldValue::Vector(values) => values.len(),
+            FieldValue::NumberList(values) => values.len(),
             FieldValue::StringList(values) => values.len(),
             _ => return Ok(0),
         };
@@ -178,6 +179,7 @@ fn value(field_value: &FieldValue) -> Result<usize, RecordRamError> {
         FieldValue::Int64(_) => Ok(0),
         FieldValue::Bool(_) => Ok(0),
         FieldValue::Vector(values) => vec(values),
+        FieldValue::NumberList(values) => vec(values),
         FieldValue::StringList(values) => {
             let mut total = vec(values)?;
             for value in values {

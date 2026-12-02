@@ -39,8 +39,9 @@ pub(crate) fn read_staged_wal_record(input: &mut dyn Read) -> io::Result<WalReco
         return Err(invalid("unsupported committed-stage WAL version"));
     }
 
-    let record: WalRecord = ciborium::de::from_reader(&mut *input)
+    let mut record: WalRecord = ciborium::de::from_reader(&mut *input)
         .map_err(|error| invalid(format!("decode staged WAL record: {error}")))?;
+    record.restore_vector_values();
     validate_record_version(&record)?;
     let mut trailing = [0_u8; 1];
     if input.read(&mut trailing)? != 0 {
@@ -239,6 +240,50 @@ mod tests {
             panic!("expected index record");
         };
         assert!(matches!(req.items[0].value, FieldValue::Int64(i64::MAX)));
+    }
+
+    #[test]
+    fn staged_record_number_list_is_restored_to_vector() {
+        let record = WalRecord::new(RaftLogEntry::Index {
+            collection_id: "orders".into(),
+            req: IndexRequest {
+                request_id: None,
+                items: vec![IndexItem {
+                    external_id: "a".into(),
+                    field: "v".into(),
+                    value: FieldValue::NumberList(vec![0.5, 0.25]),
+                    version: None,
+                }],
+            },
+        });
+        let decoded = decode(&encode(&record)).unwrap();
+        let RaftLogEntry::Index { req, .. } = decoded.entry else {
+            panic!("expected index record");
+        };
+        assert!(matches!(&req.items[0].value, FieldValue::Vector(v) if v == &vec![0.5f32, 0.25]));
+    }
+
+    #[test]
+    fn staged_replace_record_number_list_is_restored_to_vector() {
+        let fields = BTreeMap::from([("v".to_string(), FieldValue::NumberList(vec![0.5, 0.25]))]);
+        let record = WalRecord::new(RaftLogEntry::ReplaceDocs {
+            collection_id: "orders".into(),
+            req: ReplaceDocsRequest {
+                docs: vec![ReplaceDocItem {
+                    external_id: "a".into(),
+                    version: None,
+                    fields,
+                }],
+            },
+        });
+        let decoded = decode(&encode(&record)).unwrap();
+        let RaftLogEntry::ReplaceDocs { req, .. } = decoded.entry else {
+            panic!("expected replace record");
+        };
+        assert!(matches!(
+            req.docs[0].fields.get("v"),
+            Some(FieldValue::Vector(v)) if v == &vec![0.5f32, 0.25]
+        ));
     }
 
     #[test]

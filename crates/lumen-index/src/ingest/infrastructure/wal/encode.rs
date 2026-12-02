@@ -118,6 +118,19 @@ impl WalRecord {
                         out.write_all(&value.to_le_bytes())?;
                     }
                 }
+                FieldValue::NumberList(values) => {
+                    out.write_all(&[WAL_VALUE_VECTOR])?;
+                    let len = u32::try_from(values.len()).map_err(|_| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            "fast WAL vector count exceeds u32",
+                        )
+                    })?;
+                    out.write_all(&len.to_le_bytes())?;
+                    for value in values {
+                        out.write_all(&(*value as f32).to_le_bytes())?;
+                    }
+                }
                 FieldValue::StringList(values) => {
                     out.write_all(&[WAL_VALUE_STRING_LIST])?;
                     let len = u32::try_from(values.len()).map_err(|_| {
@@ -176,8 +189,14 @@ impl WalRecord {
             return Ok(bytes);
         }
         let mut bytes = Vec::new();
-        ciborium::ser::into_writer(self, &mut bytes)
-            .map_err(|e| anyhow!("cbor encode WAL record: {e}"))?;
+        if self.has_number_list() {
+            let mut restored = self.clone();
+            restored.restore_vector_values();
+            ciborium::ser::into_writer(&restored, &mut bytes)
+        } else {
+            ciborium::ser::into_writer(self, &mut bytes)
+        }
+        .map_err(|e| anyhow!("cbor encode WAL record: {e}"))?;
         Ok(bytes)
     }
 
@@ -246,6 +265,13 @@ impl WalRecord {
                     put_u32(&mut bytes, v.len())?;
                     for x in v {
                         bytes.extend_from_slice(&x.to_le_bytes());
+                    }
+                }
+                FieldValue::NumberList(v) => {
+                    bytes.push(WAL_VALUE_VECTOR);
+                    put_u32(&mut bytes, v.len())?;
+                    for x in v {
+                        bytes.extend_from_slice(&(*x as f32).to_le_bytes());
                     }
                 }
                 FieldValue::StringList(values) => {
@@ -318,6 +344,7 @@ fn estimate_fast_index_len(collection_id: &str, req: &IndexRequest, versioned: b
             FieldValue::Number(_) | FieldValue::Int64(_) => len += 8,
             FieldValue::Bool(_) => len += 1,
             FieldValue::Vector(v) => len += 4 + v.len() * 4,
+            FieldValue::NumberList(v) => len += 4 + v.len() * 4,
             FieldValue::StringList(values) => {
                 len += 4;
                 for value in values {
@@ -339,4 +366,78 @@ pub(super) fn put_str(bytes: &mut Vec<u8>, s: &str) -> Option<()> {
     put_u32(bytes, s.len())?;
     bytes.extend_from_slice(s.as_bytes());
     Some(())
+}
+
+#[cfg(test)]
+mod number_list_encode_tests {
+    use super::*;
+    use crate::shared_kernel::types::document::{IndexItem, ReplaceDocItem, ReplaceDocsRequest};
+
+    fn index_with(value: FieldValue) -> WalRecord {
+        WalRecord::new(RaftLogEntry::Index {
+            collection_id: "c".into(),
+            req: IndexRequest {
+                request_id: None,
+                items: vec![IndexItem {
+                    external_id: "a".into(),
+                    field: "v".into(),
+                    value,
+                    version: None,
+                }],
+            },
+        })
+    }
+
+    #[test]
+    fn number_list_encodes_like_the_vector() {
+        let mut from_list = Vec::new();
+        index_with(FieldValue::NumberList(vec![0.5, 0.25]))
+            .write_fast_index_wire(&mut from_list)
+            .unwrap();
+        let mut from_vector = Vec::new();
+        index_with(FieldValue::Vector(vec![0.5f32, 0.25]))
+            .write_fast_index_wire(&mut from_vector)
+            .unwrap();
+        assert_eq!(from_list, from_vector);
+    }
+
+    fn replace_with(value: FieldValue) -> WalRecord {
+        let fields = std::collections::BTreeMap::from([("v".to_string(), value)]);
+        WalRecord::new(RaftLogEntry::ReplaceDocs {
+            collection_id: "c".into(),
+            req: ReplaceDocsRequest {
+                docs: vec![ReplaceDocItem {
+                    external_id: "a".into(),
+                    version: None,
+                    fields,
+                }],
+            },
+        })
+    }
+
+    #[test]
+    fn replace_record_number_list_encodes_like_the_vector() {
+        let a = replace_with(FieldValue::NumberList(vec![0.1, 0.25]));
+        let b = replace_with(FieldValue::Vector(vec![0.1f32, 0.25]));
+        let bytes_a = a.encode().unwrap();
+        assert_eq!(bytes_a, b.encode().unwrap());
+        // CBOR float32 0.1 is 0xfa 0x3d 0xcc 0xcc 0xcd; CBOR float64 0.1 is 0xfb ...
+        assert!(bytes_a
+            .windows(5)
+            .any(|w| w == [0xfa, 0x3d, 0xcc, 0xcc, 0xcd]));
+        assert!(!bytes_a
+            .windows(9)
+            .any(|w| w == [0xfb, 0x3f, 0xb9, 0x99, 0x99, 0x99, 0x99, 0x99, 0x9a]));
+    }
+
+    #[test]
+    fn replace_record_number_list_is_not_changed_by_encode() {
+        let a = replace_with(FieldValue::NumberList(vec![0.5]));
+        a.encode().unwrap();
+        assert!(matches!(
+            a.entry,
+            RaftLogEntry::ReplaceDocs { ref req, .. }
+                if matches!(req.docs[0].fields.get("v"), Some(FieldValue::NumberList(_)))
+        ));
+    }
 }
