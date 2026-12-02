@@ -45,8 +45,14 @@ pub struct AuthConfig {
     /// The namespace every `SubjectAccessReview` is scoped to — the serving
     /// instance's own. Empty is only valid when `required` is `false`.
     pub namespace: String,
+    /// The runtime name a whole-runtime `SubjectAccessReview` names. Read from
+    /// `LUMEN_RUNTIME_NAME`; the operator sets it to the runtime's name.
+    pub runtime: String,
     pub(crate) profile: AuthProfile,
 }
+
+/// The runtime name when `LUMEN_RUNTIME_NAME` is unset or blank.
+const DEFAULT_RUNTIME_NAME: &str = "lumen";
 
 impl Default for AuthConfig {
     fn default() -> Self {
@@ -59,6 +65,7 @@ impl AuthConfig {
         Self {
             required: false,
             namespace: String::new(),
+            runtime: DEFAULT_RUNTIME_NAME.to_string(),
             profile: AuthProfile::Off,
         }
     }
@@ -70,8 +77,15 @@ impl AuthConfig {
         Self {
             required: true,
             namespace: namespace.into(),
+            runtime: DEFAULT_RUNTIME_NAME.to_string(),
             profile: AuthProfile::ManagedAudience,
         }
+    }
+
+    /// Names the runtime a whole-runtime check asks about.
+    pub fn with_runtime(mut self, runtime: impl Into<String>) -> Self {
+        self.runtime = runtime.into();
+        self
     }
 
     /// Standalone's explicit default-KSA profile.
@@ -79,6 +93,7 @@ impl AuthConfig {
         Self {
             required: true,
             namespace: namespace.into(),
+            runtime: DEFAULT_RUNTIME_NAME.to_string(),
             profile: AuthProfile::KubernetesDefault,
         }
     }
@@ -105,6 +120,7 @@ impl AuthConfig {
         let required = profile != AuthProfile::Off;
 
         let namespace = namespace_from_env();
+        let runtime = runtime_from_env();
 
         if required && namespace.is_empty() {
             // Fail closed. A namespace-less SubjectAccessReview asks about a
@@ -122,6 +138,7 @@ impl AuthConfig {
         Ok(Self {
             required,
             namespace,
+            runtime,
             profile,
         })
     }
@@ -134,6 +151,15 @@ impl AuthConfig {
             AuthProfile::KubernetesDefault => Ok(DelegatedAuthConfig::kubernetes_default()),
             AuthProfile::Off => bail!("auth=off has no delegated token profile"),
         }
+    }
+}
+
+/// The runtime name from `LUMEN_RUNTIME_NAME`, trimmed. Unset or blank is the
+/// default name.
+fn runtime_from_env() -> String {
+    match std::env::var("LUMEN_RUNTIME_NAME") {
+        Ok(value) if !value.trim().is_empty() => value.trim().to_string(),
+        _ => DEFAULT_RUNTIME_NAME.to_string(),
     }
 }
 
