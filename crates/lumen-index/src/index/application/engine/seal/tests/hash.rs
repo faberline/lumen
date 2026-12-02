@@ -74,7 +74,7 @@ fn run(e: &Engine, hash: u64, max: u32) -> BTreeMap<String, u32> {
         .unwrap()
         .hits
         .into_iter()
-        .map(|h| (h.external_id, h.score.to_bits()))
+        .map(|h| (h.external_id, h.score.expect("scored hit").to_bits()))
         .collect()
 }
 

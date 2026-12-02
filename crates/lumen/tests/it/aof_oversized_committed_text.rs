@@ -273,7 +273,9 @@ fn scores_by_id(engine: &Engine, text: &str) -> BTreeMap<String, f32> {
     let mut scores = BTreeMap::new();
     for hit in match_hits(engine, text, ITEM_COUNT as u32 + 1) {
         assert!(
-            scores.insert(hit.external_id.clone(), hit.score).is_none(),
+            scores
+                .insert(hit.external_id.clone(), hit.score.expect("scored hit"))
+                .is_none(),
             "Text query `{text}` must not return a duplicated external ID: {}",
             hit.external_id,
         );
@@ -351,7 +353,7 @@ fn assert_single_text_hit(
         hits[0].external_id, expected_id,
         "{phase}: Text query `{text}` must retain its exact external ID",
     );
-    assert_score_close(hits[0].score, expected_score, phase);
+    assert_score_close(hits[0].score.expect("scored hit"), expected_score, phase);
 }
 
 fn assert_word_scores(engine: &Engine, text: &str, expected: &BTreeMap<String, f32>, phase: &str) {

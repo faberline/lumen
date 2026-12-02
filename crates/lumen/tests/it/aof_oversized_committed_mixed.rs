@@ -406,7 +406,9 @@ fn match_scores(engine: &Engine, text: &str) -> BTreeMap<String, f32> {
     } in response.hits
     {
         assert!(
-            scores.insert(external_id.clone(), score).is_none(),
+            scores
+                .insert(external_id.clone(), score.expect("scored hit"))
+                .is_none(),
             "Text query `{text}` must not return duplicate external ID {external_id}",
         );
     }

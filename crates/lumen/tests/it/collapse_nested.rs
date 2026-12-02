@@ -63,7 +63,7 @@ fn search(e: &Engine, req: SearchRequest) -> Vec<(String, f32)> {
         .unwrap()
         .hits
         .into_iter()
-        .map(|h| (h.external_id, h.score))
+        .map(|h| (h.external_id, h.score.expect("scored hit")))
         .collect()
 }
 
@@ -318,7 +318,7 @@ fn no_cross_element_false_match() {
         .unwrap()
         .hits
         .into_iter()
-        .map(|h| (h.external_id, h.score))
+        .map(|h| (h.external_id, h.score.expect("scored hit")))
         .collect();
     assert!(got.is_empty(), "cross-element false match: {got:?}");
 

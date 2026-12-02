@@ -244,7 +244,7 @@ pub(in crate::index) fn try_missing_keyword_bitmap_plan(
                 .take(req.limit as usize)
                 .map(|(id, present)| SearchHit {
                     external_id: interner.resolve(id).to_string(),
-                    score: if present { 1.0 } else { 0.0 },
+                    score: Some(if present { 1.0 } else { 0.0 }),
                 })
                 .collect();
             return Ok(Some((hits, total)));
@@ -294,7 +294,7 @@ pub(in crate::index) fn try_missing_keyword_bitmap_plan(
         .take(req.limit as usize)
         .map(|(id, present)| SearchHit {
             external_id: interner.resolve(id).to_string(),
-            score: if present { 1.0 } else { 0.0 },
+            score: Some(if present { 1.0 } else { 0.0 }),
         })
         .collect();
     Ok(Some((hits, total)))
