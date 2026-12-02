@@ -364,3 +364,104 @@ fn bounded_preflight_rejects_break_bad_chunks_and_the_257th_container() {
     nested.push(0xf6);
     assert!(BorrowedReplaceScanner::scan(&nested, |_| Ok(())).is_err());
 }
+
+#[test]
+fn cbor_integers_above_2_pow_53_become_int64() {
+    let record = WalRecord {
+        version: 1,
+        entry: RaftLogEntry::ReplaceDocs {
+            collection_id: "docs".into(),
+            req: ReplaceDocsRequest {
+                docs: vec![ReplaceDocItem {
+                    external_id: "first".into(),
+                    version: None,
+                    fields: BTreeMap::from([
+                        ("big".into(), FieldValue::Int64(9007199254740993)),
+                        ("neg".into(), FieldValue::Int64(i64::MIN)),
+                        ("small".into(), FieldValue::Number(42.0)),
+                    ]),
+                }],
+            },
+        },
+    };
+    let bytes = cbor(&record);
+    let scanner = BorrowedReplaceScanner::scan(&bytes, |_| Ok(()))
+        .unwrap()
+        .unwrap();
+    let fields: BTreeMap<&str, BorrowedReplaceValue<'_>> = scanner
+        .docs()
+        .next()
+        .unwrap()
+        .fields()
+        .map(|field| (field.name(), field.value()))
+        .collect();
+    assert!(matches!(
+        fields.get("big"),
+        Some(BorrowedReplaceValue::Int64(9007199254740993))
+    ));
+    assert!(matches!(
+        fields.get("neg"),
+        Some(BorrowedReplaceValue::Int64(i64::MIN))
+    ));
+    assert!(matches!(
+        fields.get("small"),
+        Some(BorrowedReplaceValue::Number(value)) if *value == 42.0
+    ));
+}
+
+/// A `ReplaceDocs` record with one field `edge` whose value is `value_bytes`,
+/// written by hand so the CBOR head is exactly the one under test.
+fn hand_replace_record_with_edge(value_bytes: &[u8]) -> Vec<u8> {
+    fn text(out: &mut Vec<u8>, value: &str) {
+        out.push(0x60 | value.len() as u8);
+        out.extend_from_slice(value.as_bytes());
+    }
+    let mut bytes = vec![0xa2]; // map(2)
+    text(&mut bytes, "version");
+    bytes.push(1);
+    text(&mut bytes, "entry");
+    bytes.push(0xa1); // map(1)
+    text(&mut bytes, "ReplaceDocs");
+    bytes.push(0xa2); // map(2)
+    text(&mut bytes, "collection_id");
+    text(&mut bytes, "docs");
+    text(&mut bytes, "req");
+    bytes.push(0xa1); // map(1)
+    text(&mut bytes, "docs");
+    bytes.push(0x81); // array(1)
+    bytes.push(0xa2); // map(2)
+    text(&mut bytes, "external_id");
+    text(&mut bytes, "first");
+    text(&mut bytes, "fields");
+    bytes.push(0xa1); // map(1)
+    text(&mut bytes, "edge");
+    bytes.extend_from_slice(value_bytes);
+    bytes
+}
+
+/// Scans the hand-written record and hands its one field value to `check`.
+fn with_edge<R>(value_bytes: &[u8], check: impl FnOnce(BorrowedReplaceValue<'_>) -> R) -> R {
+    let record = hand_replace_record_with_edge(value_bytes);
+    let scanner = BorrowedReplaceScanner::scan(&record, |_| Ok(()))
+        .unwrap()
+        .unwrap();
+    let field = scanner.docs().next().unwrap().fields().next().unwrap();
+    check(field.value())
+}
+
+#[test]
+fn cbor_integer_of_exactly_2_pow_53_stays_number_and_one_above_is_int64() {
+    // 2^53 exactly: major 0, 8-byte argument. Stays Number.
+    assert!(with_edge(
+        &[0x1b, 0x00, 0x20, 0, 0, 0, 0, 0, 0],
+        |value| matches!(
+            value,
+            BorrowedReplaceValue::Number(number) if number == 9007199254740992.0
+        )
+    ));
+    // 2^53 + 1: the same head with the last byte set. Becomes Int64.
+    assert!(with_edge(
+        &[0x1b, 0x00, 0x20, 0, 0, 0, 0, 0, 1],
+        |value| matches!(value, BorrowedReplaceValue::Int64(9007199254740993))
+    ));
+}

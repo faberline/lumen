@@ -349,21 +349,157 @@ fn decode_accepts_legacy_json_payload() {
 }
 
 #[test]
-fn wal_encode_of_int64_returns_the_explicit_error() {
+fn int64_value_round_trips_through_the_wal() {
+    for number in [i64::MAX, i64::MIN] {
+        let rec = WalRecord::new(RaftLogEntry::Index {
+            collection_id: "docs".into(),
+            req: IndexRequest {
+                request_id: None,
+                items: vec![IndexItem {
+                    external_id: "doc-1".into(),
+                    field: "count".into(),
+                    value: FieldValue::Int64(number),
+                    version: None,
+                }],
+            },
+        });
+
+        // Buffer encoder path.
+        let buffered = rec.encode().expect("int64 has a WAL tag");
+        let back = WalRecord::decode(&buffered).expect("buffered int64 record decodes");
+        let RaftLogEntry::Index { req, .. } = back.entry else {
+            panic!("expected index record");
+        };
+        assert!(
+            matches!(&req.items[0].value, FieldValue::Int64(n) if *n == number),
+            "buffer path lost {number}: {:?}",
+            req.items[0].value
+        );
+
+        // Streaming encoder path must write the same bytes.
+        let mut streamed = Vec::new();
+        rec.write_fast_index_wire(&mut streamed)
+            .expect("streaming int64 encode");
+        assert_eq!(streamed, buffered, "streaming and buffer encoders disagree");
+        let back = WalRecord::decode(&streamed).expect("streamed int64 record decodes");
+        let RaftLogEntry::Index { req, .. } = back.entry else {
+            panic!("expected index record");
+        };
+        assert!(
+            matches!(&req.items[0].value, FieldValue::Int64(n) if *n == number),
+            "streaming path lost {number}: {:?}",
+            req.items[0].value
+        );
+    }
+}
+
+/// Existing value tags and bytes must not change: a record without an
+/// `Int64` item encodes to the same bytes as before the int64 tag existed.
+/// The tags are literal numbers on purpose, so a renumbering fails here.
+#[test]
+fn record_without_int64_keeps_its_bytes() {
     let rec = WalRecord::new(RaftLogEntry::Index {
         collection_id: "docs".into(),
         req: IndexRequest {
             request_id: None,
             items: vec![IndexItem {
-                external_id: "doc-1".into(),
-                field: "count".into(),
-                value: FieldValue::Int64(1),
+                external_id: "d1".into(),
+                field: "n".into(),
+                value: FieldValue::Number(2.5),
                 version: None,
             }],
         },
     });
-    let err = rec.encode().expect_err("int64 has no WAL tag yet");
-    assert!(err.to_string().contains("int64"), "unexpected error: {err}");
+    let mut expected = Vec::new();
+    expected.extend_from_slice(WAL_FAST_MAGIC);
+    expected.push(WAL_FORMAT_VERSION);
+    expected.push(WAL_FAST_INDEX);
+    put_str(&mut expected, "docs").unwrap();
+    expected.push(0u8);
+    put_u32(&mut expected, 1).unwrap();
+    put_str(&mut expected, "d1").unwrap();
+    put_str(&mut expected, "n").unwrap();
+    expected.push(2u8); // WAL_VALUE_NUMBER
+    expected.extend_from_slice(&2.5f64.to_le_bytes());
+    assert_eq!(rec.encode().unwrap(), expected);
+
+    let rec = WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: IndexRequest {
+            request_id: None,
+            items: vec![IndexItem {
+                external_id: "d1".into(),
+                field: "s".into(),
+                value: FieldValue::String("v".into()),
+                version: None,
+            }],
+        },
+    });
+    let mut expected = Vec::new();
+    expected.extend_from_slice(WAL_FAST_MAGIC);
+    expected.push(WAL_FORMAT_VERSION);
+    expected.push(WAL_FAST_INDEX);
+    put_str(&mut expected, "docs").unwrap();
+    expected.push(0u8);
+    put_u32(&mut expected, 1).unwrap();
+    put_str(&mut expected, "d1").unwrap();
+    put_str(&mut expected, "s").unwrap();
+    expected.push(1u8); // WAL_VALUE_STRING
+    put_str(&mut expected, "v").unwrap();
+    assert_eq!(rec.encode().unwrap(), expected);
+
+    let rec = WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: IndexRequest {
+            request_id: None,
+            items: vec![IndexItem {
+                external_id: "d1".into(),
+                field: "tags".into(),
+                value: FieldValue::StringList(vec!["a".into()]),
+                version: None,
+            }],
+        },
+    });
+    let mut expected = Vec::new();
+    expected.extend_from_slice(WAL_FAST_MAGIC);
+    expected.push(WAL_FORMAT_VERSION);
+    expected.push(WAL_FAST_INDEX);
+    put_str(&mut expected, "docs").unwrap();
+    expected.push(0u8);
+    put_u32(&mut expected, 1).unwrap();
+    put_str(&mut expected, "d1").unwrap();
+    put_str(&mut expected, "tags").unwrap();
+    expected.push(4u8); // WAL_VALUE_STRING_LIST
+    put_u32(&mut expected, 1).unwrap();
+    put_str(&mut expected, "a").unwrap();
+    assert_eq!(rec.encode().unwrap(), expected);
+
+    let rec = WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: IndexRequest {
+            request_id: None,
+            items: vec![IndexItem {
+                external_id: "d1".into(),
+                field: "v".into(),
+                value: FieldValue::Vector(vec![0.25, 0.5]),
+                version: None,
+            }],
+        },
+    });
+    let mut expected = Vec::new();
+    expected.extend_from_slice(WAL_FAST_MAGIC);
+    expected.push(WAL_FORMAT_VERSION);
+    expected.push(WAL_FAST_INDEX);
+    put_str(&mut expected, "docs").unwrap();
+    expected.push(0u8);
+    put_u32(&mut expected, 1).unwrap();
+    put_str(&mut expected, "d1").unwrap();
+    put_str(&mut expected, "v").unwrap();
+    expected.push(3u8); // WAL_VALUE_VECTOR
+    put_u32(&mut expected, 2).unwrap();
+    expected.extend_from_slice(&0.25f32.to_le_bytes());
+    expected.extend_from_slice(&0.5f32.to_le_bytes());
+    assert_eq!(rec.encode().unwrap(), expected);
 }
 
 #[test]
