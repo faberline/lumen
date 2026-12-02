@@ -81,8 +81,8 @@ fn eval_query_and_sums_child_scores_exactly() {
         .unwrap();
     assert_eq!(resp.hits.len(), 1);
     assert!(
-        (resp.hits[0].score - 2.0).abs() < 1e-6,
-        "AND of two terms must sum to exactly 2.0, got {}",
+        (resp.hits[0].score.expect("scored hit") - 2.0).abs() < 1e-6,
+        "AND of two terms must sum to exactly 2.0, got {:?}",
         resp.hits[0].score
     );
 }

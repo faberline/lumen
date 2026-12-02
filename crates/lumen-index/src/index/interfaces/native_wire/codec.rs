@@ -151,7 +151,7 @@ pub(super) fn encode_fast_response(response: &SearchResponse) -> Result<Vec<u8>>
     payload.extend_from_slice(&(response.hits.len() as u32).to_be_bytes());
     for hit in &response.hits {
         put_str(&mut payload, &hit.external_id)?;
-        payload.extend_from_slice(&hit.score.to_bits().to_be_bytes());
+        payload.extend_from_slice(&hit.score.unwrap_or(f32::NAN).to_bits().to_be_bytes());
     }
     frame_payload(payload)
 }
@@ -171,7 +171,8 @@ pub(super) fn decode_fast_response(frame: &[u8]) -> Result<SearchResponse> {
     let mut hits = Vec::with_capacity(count);
     for _ in 0..count {
         let external_id = take_str(frame, &mut pos)?;
-        let score = f32::from_bits(take_u32(frame, &mut pos)?);
+        let raw = f32::from_bits(take_u32(frame, &mut pos)?);
+        let score = if raw.is_nan() { None } else { Some(raw) };
         hits.push(SearchHit { external_id, score });
     }
     if pos != frame.len() {
@@ -257,4 +258,40 @@ where
         .await
         .context("read native frame payload")?;
     Ok(Some(payload))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fast_response_roundtrips_some_and_none_scores() {
+        let resp = SearchResponse {
+            hits: vec![
+                SearchHit {
+                    external_id: "a".into(),
+                    score: Some(2.5),
+                },
+                SearchHit {
+                    external_id: "b".into(),
+                    score: None,
+                },
+            ],
+            total: 2,
+            cursor: None,
+            took_ms: 0,
+            took_us: 7,
+        };
+        let frame = encode_fast_response(&resp).unwrap();
+        // `read_frame` hands the decoder the payload without the 4-byte length prefix.
+        let decoded = decode_fast_response(&frame[4..]).unwrap();
+        let got: Vec<_> = decoded
+            .hits
+            .iter()
+            .map(|h| (h.external_id.as_str(), h.score))
+            .collect();
+        assert_eq!(got, [("a", Some(2.5)), ("b", None)]);
+        assert_eq!(decoded.total, 2);
+        assert_eq!(decoded.took_us, 7);
+    }
 }
