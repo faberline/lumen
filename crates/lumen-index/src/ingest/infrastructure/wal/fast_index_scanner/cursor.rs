@@ -7,7 +7,7 @@ use crate::ingest::infrastructure::wal::fast_index_scanner::{
     validate_utf8, ByteRange, FastIndexValue, FastStringList,
 };
 use crate::ingest::infrastructure::wal::{
-    WAL_VALUE_NUMBER, WAL_VALUE_STRING, WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
+    WAL_VALUE_INT64, WAL_VALUE_NUMBER, WAL_VALUE_STRING, WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
 };
 
 pub(super) struct Cursor<'a> {
@@ -69,6 +69,12 @@ impl<'a> Cursor<'a> {
         ))
     }
 
+    fn read_i64(&mut self) -> Result<i64> {
+        Ok(i64::from_le_bytes(
+            self.read_exact(8)?.try_into().expect("eight bytes"),
+        ))
+    }
+
     pub(super) fn read_utf8_range(&mut self) -> Result<ByteRange> {
         let len = self.read_u32()? as usize;
         let start = self.pos;
@@ -99,7 +105,7 @@ impl<'a> Cursor<'a> {
             WAL_VALUE_STRING => {
                 self.read_utf8_range()?;
             }
-            WAL_VALUE_NUMBER => {
+            WAL_VALUE_NUMBER | WAL_VALUE_INT64 => {
                 self.read_exact(8)?;
             }
             WAL_VALUE_VECTOR => {
@@ -128,6 +134,7 @@ impl<'a> Cursor<'a> {
                 self.read_utf8_range_validated()?.validated_str(self.bytes),
             )),
             WAL_VALUE_NUMBER => Ok(FastIndexValue::Number(self.read_f64()?)),
+            WAL_VALUE_INT64 => Ok(FastIndexValue::Int64(self.read_i64()?)),
             WAL_VALUE_VECTOR => {
                 let len = self.read_u32()? as usize;
                 let bytes = len

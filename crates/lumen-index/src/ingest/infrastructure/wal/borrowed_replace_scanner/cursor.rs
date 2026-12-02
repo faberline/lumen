@@ -4,8 +4,11 @@
 use anyhow::{anyhow, bail, ensure, Result};
 
 use crate::ingest::infrastructure::wal::borrowed_replace_scanner::{
-    validate_utf8, ByteRange, NotHandled,
+    validate_utf8, ByteRange, DescriptorValue, NotHandled,
 };
+
+/// Integers up to 2^53 in magnitude stay `Number`; see `decode_integer`.
+const MAX_SAFE_F64_INTEGER: u128 = 1 << 53;
 
 #[derive(Clone, Copy)]
 pub(super) struct Head {
@@ -143,6 +146,26 @@ impl<'a> Cursor<'a> {
             (7, 27, Some(bits)) => Ok(f64::from_bits(bits)),
             _ => bail!("expected CBOR number"),
         }
+    }
+    /// A CBOR integer (major 0 or 1) as a field value, with the rule of
+    /// `decode_integer`: magnitude above 2^53 and fits `i64` is `Int64`, any
+    /// other integer is `Number` exactly as [`Cursor::number`] reads it.
+    pub(super) fn integer_value(&mut self) -> Result<DescriptorValue> {
+        let head = self.peek_tagged()?;
+        let integer = match (head.major, head.argument) {
+            (0, Some(value)) => Some(i128::from(value)),
+            (1, Some(value)) if value <= i64::MAX as u64 => Some(-1 - i128::from(value)),
+            _ => None,
+        };
+        if let Some(integer) = integer {
+            if integer.unsigned_abs() > MAX_SAFE_F64_INTEGER {
+                if let Ok(exact) = i64::try_from(integer) {
+                    self.tagged()?;
+                    return Ok(DescriptorValue::Int64(exact));
+                }
+            }
+        }
+        Ok(DescriptorValue::Number(self.number()?))
     }
     pub(super) fn number_f32(&mut self) -> Result<f32> {
         let head = self.tagged()?;

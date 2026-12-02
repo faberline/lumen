@@ -10,8 +10,8 @@ use crate::ingest::domain::wal_record::{
 };
 use crate::ingest::infrastructure::wal::{
     WAL_FAST_INDEX, WAL_FAST_INDEX_VERSIONED, WAL_FAST_MAGIC, WAL_FAST_TRUNCATE_DOCS,
-    WAL_FAST_UNINDEX_DOCS, WAL_VALUE_NUMBER, WAL_VALUE_STRING, WAL_VALUE_STRING_LIST,
-    WAL_VALUE_VECTOR,
+    WAL_FAST_UNINDEX_DOCS, WAL_VALUE_INT64, WAL_VALUE_NUMBER, WAL_VALUE_STRING,
+    WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
 };
 use crate::shared_kernel::log_entry::RaftLogEntry;
 use crate::shared_kernel::types::document::{
@@ -95,11 +95,9 @@ impl WalRecord {
                     out.write_all(&[WAL_VALUE_NUMBER])?;
                     out.write_all(&value.to_le_bytes())?;
                 }
-                FieldValue::Int64(_) => {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "WAL encode of an int64 value is not supported yet",
-                    ));
+                FieldValue::Int64(value) => {
+                    out.write_all(&[WAL_VALUE_INT64])?;
+                    out.write_all(&value.to_le_bytes())?;
                 }
                 FieldValue::Bool(_) => {
                     return Err(std::io::Error::new(
@@ -164,15 +162,9 @@ impl WalRecord {
             "WAL v{} is reserved for fast control records",
             WAL_CONTROL_FORMAT_VERSION
         );
-        // The fast encoder has no int64 or boolean tag yet; without this check
+        // The fast encoder has no boolean tag yet; without this check
         // the CBOR fallback would write the value silently.
         if let RaftLogEntry::Index { req, .. } = &self.entry {
-            anyhow::ensure!(
-                !req.items
-                    .iter()
-                    .any(|item| matches!(item.value, FieldValue::Int64(_))),
-                "WAL encode of an int64 value is not supported yet"
-            );
             anyhow::ensure!(
                 !req.items
                     .iter()
@@ -244,7 +236,10 @@ impl WalRecord {
                     bytes.push(WAL_VALUE_NUMBER);
                     bytes.extend_from_slice(&n.to_le_bytes());
                 }
-                FieldValue::Int64(_) => return None,
+                FieldValue::Int64(n) => {
+                    bytes.push(WAL_VALUE_INT64);
+                    bytes.extend_from_slice(&n.to_le_bytes());
+                }
                 FieldValue::Bool(_) => return None,
                 FieldValue::Vector(v) => {
                     bytes.push(WAL_VALUE_VECTOR);

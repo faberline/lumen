@@ -221,6 +221,27 @@ mod tests {
     }
 
     #[test]
+    fn staged_record_with_int64_round_trips() {
+        let record = WalRecord::new(RaftLogEntry::Index {
+            collection_id: "orders".into(),
+            req: IndexRequest {
+                request_id: None,
+                items: vec![IndexItem {
+                    external_id: "a".into(),
+                    field: "count".into(),
+                    value: FieldValue::Int64(i64::MAX),
+                    version: None,
+                }],
+            },
+        });
+        let decoded = decode(&encode(&record)).unwrap();
+        let RaftLogEntry::Index { req, .. } = decoded.entry else {
+            panic!("expected index record");
+        };
+        assert!(matches!(req.items[0].value, FieldValue::Int64(i64::MAX)));
+    }
+
+    #[test]
     fn accepts_v2_control_records_and_refuses_wrong_control_version() {
         let record = WalRecord::new(RaftLogEntry::UnindexDocs {
             collection_id: "orders".into(),
