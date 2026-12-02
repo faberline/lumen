@@ -73,12 +73,14 @@ pub struct SearchRequest {
     /// collection, collapse by `parent_row_id` → distinct matching parents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collapse: Option<String>,
-    /// Scoring clause (slice A of #311). Parsed and carried only; the engine
-    /// ignores it until #312 lands.
+    /// Scoring clause (slice A of #311). Refused with 400 `scoring_filter_with_query`
+    /// when `query` is set, and with `scoring_filter_not_supported` when the engine
+    /// cannot run it yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scoring: Option<QueryNode>,
-    /// Filter clause (slice A of #311). Parsed and carried only; the engine
-    /// ignores it until #312 lands.
+    /// Filter clause (slice A of #311). Refused with 400 `scoring_filter_with_query`
+    /// when `query` is set, and with `scoring_filter_not_supported` when the engine
+    /// cannot run it yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<QueryNode>,
 }

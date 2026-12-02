@@ -28,7 +28,10 @@ use crate::index::interfaces::http::query_method::collection_id_query_dispatch;
     tag = "Query",
     params(("collection_id" = String, Path, description = "Collection namespace")),
     request_body = SearchRequest,
-    responses((status = 200, description = "Search hits", body = SearchResponse))
+    responses(
+        (status = 200, description = "Search hits", body = SearchResponse),
+        (status = 400, description = "Invalid request: pagination out of range, or scoring or filter set (not supported yet)", body = ApiError)
+    )
 )]
 pub(crate) async fn search(
     State(state): State<AppState>,
@@ -38,6 +41,7 @@ pub(crate) async fn search(
     Json(req): Json<SearchRequest>,
 ) -> Result<Json<SearchResponse>, ApiErr> {
     validate_page_bounds(&req)?;
+    validate_scoring_and_filter(&req)?;
     Ok(Json(
         search_core(&state, &auth, &headers, &collection_id, req).await?,
     ))
@@ -69,6 +73,45 @@ pub(super) fn validate_page_bounds(req: &SearchRequest) -> Result<(), ApiErr> {
         ));
     }
     Ok(())
+}
+
+/// Why a request that sets `scoring` or `filter` is refused, or `None`.
+/// `query_present` is true when the legacy `query` is set.
+pub(super) fn scoring_filter_refusal(
+    query_present: bool,
+    has_scoring: bool,
+    has_filter: bool,
+) -> Option<(&'static str, String)> {
+    if !has_scoring && !has_filter {
+        return None;
+    }
+    let clause = match (has_scoring, has_filter) {
+        (true, true) => "scoring and filter",
+        (true, false) => "scoring",
+        _ => "filter",
+    };
+    if query_present {
+        Some((
+            "scoring_filter_with_query",
+            format!(
+                "{clause} cannot be combined with the legacy query: set either query, or scoring and filter"
+            ),
+        ))
+    } else {
+        Some((
+            "scoring_filter_not_supported",
+            format!("{clause} is not supported yet: the engine does not execute it"),
+        ))
+    }
+}
+
+/// Refuse a request that sets `scoring` or `filter` before any work starts.
+/// `query` is required until #494, so `query_present` is always true here.
+pub(super) fn validate_scoring_and_filter(req: &SearchRequest) -> Result<(), ApiErr> {
+    match scoring_filter_refusal(true, req.scoring.is_some(), req.filter.is_some()) {
+        Some((kind, message)) => Err(ApiErr::new(StatusCode::BAD_REQUEST, kind, message)),
+        None => Ok(()),
+    }
 }
 
 /// Export every matching external id in one explicit full-materialization
@@ -167,3 +210,6 @@ pub(super) async fn run_local_search(
         .run(move || backend.search(&collection_id, req))
         .await
 }
+
+#[cfg(test)]
+mod scoring_filter_tests;
