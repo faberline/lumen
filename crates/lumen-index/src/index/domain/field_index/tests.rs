@@ -250,6 +250,43 @@ fn boolean_seal_checkpoint_and_snapshot_return_a_typed_error() {
     );
 }
 
+/// A collection with a boolean field: its snapshot and its seal return the typed
+/// "not supported yet" error, and no boolean file is written.
+#[test]
+fn boolean_collection_seal_and_snapshot_return_a_typed_error() {
+    use crate::index::domain::collection::Collection;
+    use crate::shared_kernel::types::schema::FieldType;
+
+    let mut schema = std::collections::BTreeMap::new();
+    schema.insert(
+        "k".to_owned(),
+        crate::shared_kernel::types::schema::FieldSpec {
+            field_type: FieldType::Keyword,
+            ..boolean_spec()
+        },
+    );
+    schema.insert("flag".to_owned(), boolean_spec());
+    let mut collection = Collection::new(schema).expect("a collection with a boolean field");
+    if let Some(super::FieldIndex::Boolean(b)) = collection.fields.get_mut("flag") {
+        b.insert(1, true);
+    }
+
+    let Err(err) = collection.to_snapshot() else {
+        panic!("a collection snapshot with a boolean field must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let Err(err) = collection.seal_to_segments(dir.path(), 1) else {
+        panic!("a collection seal with a boolean field must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+    assert!(
+        !dir.path().join("flag.lseg").exists(),
+        "no boolean file format is written"
+    );
+}
+
 /// Negative control: the scalar field types still build the variant they built before.
 #[test]
 fn scalar_field_types_still_build_as_before() {
