@@ -3,8 +3,7 @@
 use roaring::RoaringBitmap;
 
 /// A `boolean` field: the docs whose value is `true` and the docs whose value is `false`.
-/// A doc is in at most one of the two bitmaps. Not connected to `FieldIndex` yet (#617).
-#[allow(dead_code)] // wired in #617
+/// A doc is in at most one of the two bitmaps.
 #[derive(Debug, Default)]
 pub(in crate::index) struct BooleanIndex {
     pub(in crate::index) true_docs: RoaringBitmap,
@@ -13,9 +12,10 @@ pub(in crate::index) struct BooleanIndex {
     pub(in crate::index) bytes: u64,
 }
 
-#[allow(dead_code)] // wired in #617
 impl BooleanIndex {
     /// Record `value` for `id`. An id that already holds the other value moves.
+    // No value writer yet (apply and replace are out of scope for #617).
+    #[allow(dead_code)]
     pub(in crate::index) fn insert(&mut self, id: u32, value: bool) {
         let (set, other) = if value {
             (&mut self.true_docs, &mut self.false_docs)
@@ -36,6 +36,8 @@ impl BooleanIndex {
     }
 
     /// The docs whose value is exactly `value`.
+    // used by the filter in #619
+    #[allow(dead_code)]
     pub(in crate::index) fn exact(&self, value: bool) -> &RoaringBitmap {
         if value {
             &self.true_docs
