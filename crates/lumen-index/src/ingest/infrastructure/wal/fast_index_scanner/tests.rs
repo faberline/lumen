@@ -186,4 +186,39 @@ fn fast_index_value_is_missing_only_for_an_empty_list() {
         .map(|item| item.value.is_missing())
         .collect();
     assert_eq!(missing, [true, true, false, false, false, false]);
+    assert!(!FastIndexValue::Int64(7).is_missing());
+}
+
+#[test]
+fn scanner_reads_int64_and_keeps_small_integers_as_number() {
+    let bytes = WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: IndexRequest {
+            request_id: None,
+            items: vec![
+                IndexItem {
+                    external_id: "one".into(),
+                    field: "big".into(),
+                    value: FieldValue::Int64(9007199254740993),
+                    version: None,
+                },
+                IndexItem {
+                    external_id: "two".into(),
+                    field: "small".into(),
+                    value: FieldValue::Number(42.0),
+                    version: None,
+                },
+            ],
+        },
+    })
+    .encode()
+    .unwrap();
+    let scanner = FastIndexScanner::parse(&bytes).unwrap();
+    let items: Vec<_> = scanner.items().collect();
+    assert_eq!(items.len(), 2);
+    assert!(matches!(
+        items[0].value,
+        FastIndexValue::Int64(9007199254740993)
+    ));
+    assert!(matches!(items[1].value, FastIndexValue::Number(v) if v == 42.0));
 }

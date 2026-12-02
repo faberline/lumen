@@ -194,6 +194,7 @@ fn fast_kind(value: &FastIndexValue<'_>) -> &'static str {
     match value {
         FastIndexValue::String(_) => "string",
         FastIndexValue::Number(_) => "number",
+        FastIndexValue::Int64(_) => "int64",
         FastIndexValue::Vector { .. } => "f32[]",
         FastIndexValue::StringList(_) => "string[]",
     }

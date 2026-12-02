@@ -86,6 +86,7 @@ struct ArrayRange {
 enum DescriptorValue {
     String(ByteRange),
     Number(f64),
+    Int64(i64),
     Vector(ArrayRange),
     StringList(ArrayRange),
 }
@@ -117,6 +118,7 @@ pub(crate) struct BorrowedReplaceScanner<'a> {
 pub(crate) enum BorrowedReplaceValue<'a> {
     String(&'a str),
     Number(f64),
+    Int64(i64),
     Vector(BorrowedVectorIter<'a>),
     StringList(BorrowedStringListIter<'a>),
 }
@@ -250,6 +252,7 @@ impl<'a> BorrowedReplaceField<'a> {
                 BorrowedReplaceValue::String(range.as_str(self.bytes))
             }
             DescriptorValue::Number(number) => BorrowedReplaceValue::Number(number),
+            DescriptorValue::Int64(number) => BorrowedReplaceValue::Int64(number),
             DescriptorValue::Vector(range) => {
                 BorrowedReplaceValue::Vector(BorrowedVectorIter::new(self.bytes, range))
             }
