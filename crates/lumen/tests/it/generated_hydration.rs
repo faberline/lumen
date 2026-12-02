@@ -327,7 +327,7 @@ type Fetched = Result<HashMap<String, String>, String>;
 fn hit(external_id: &str, score: f64) -> SearchHit {
     SearchHit {
         external_id: external_id.to_string(),
-        score,
+        score: Some(score),
     }
 }
 
@@ -367,7 +367,7 @@ fn main() {
     check(calls == vec![want_ids], "one call with unique ids");
     let records: Vec<&str> = result.items.iter().map(|i| i.record.as_str()).collect();
     check(records == ["B", "A", "B"], "hit order restored");
-    let scores: Vec<f64> = result.items.iter().map(|i| i.hit.score).collect();
+    let scores: Vec<f64> = result.items.iter().map(|i| i.hit.score.unwrap()).collect();
     check(scores == [0.9, 0.8, 0.7], "score kept");
     let missing: Vec<&str> = result.missing.iter().map(|h| h.external_id.as_str()).collect();
     check(missing == ["z"], "missing id reported");

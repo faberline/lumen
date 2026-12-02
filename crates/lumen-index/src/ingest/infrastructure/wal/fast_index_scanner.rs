@@ -235,6 +235,7 @@ pub struct FastIndexItem<'a> {
 pub(crate) enum FastIndexValue<'a> {
     String(&'a str),
     Number(f64),
+    Int64(i64),
     Vector { values: &'a [u8], len: usize },
     StringList(FastStringList<'a>),
 }
@@ -246,7 +247,9 @@ impl<'a> FastIndexValue<'a> {
         match self {
             FastIndexValue::Vector { len, .. } => *len == 0,
             FastIndexValue::StringList(list) => list.len() == 0,
-            FastIndexValue::String(_) | FastIndexValue::Number(_) => false,
+            FastIndexValue::String(_) | FastIndexValue::Number(_) | FastIndexValue::Int64(_) => {
+                false
+            }
         }
     }
 }

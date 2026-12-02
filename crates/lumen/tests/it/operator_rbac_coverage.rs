@@ -88,6 +88,13 @@ const DECLARED_CALLS: &[DeclaredCall] = &[
         verb: "patch",
         resource_name: None,
     },
+    // Rollout observer (#540): reads member readiness and `controller-revision-hash`.
+    DeclaredCall {
+        api_group: "",
+        resource: "pods",
+        verb: "list",
+        resource_name: None,
+    },
     // Workloads (StatefulSet readiness check + server-side apply)
     DeclaredCall {
         api_group: "apps",

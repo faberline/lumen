@@ -109,14 +109,18 @@ where
                     return ord;
                 }
             }
-            a.external_id
-                .cmp(&b.external_id)
-                .then_with(|| b.score.partial_cmp(&a.score).unwrap_or(Ordering::Equal))
+            a.external_id.cmp(&b.external_id).then_with(|| {
+                b.score
+                    .unwrap_or(0.0)
+                    .partial_cmp(&a.score.unwrap_or(0.0))
+                    .unwrap_or(Ordering::Equal)
+            })
         });
     } else {
         hits.sort_by(|a, b| {
             b.score
-                .partial_cmp(&a.score)
+                .unwrap_or(0.0)
+                .partial_cmp(&a.score.unwrap_or(0.0))
                 .unwrap_or(Ordering::Equal)
                 .then_with(|| a.external_id.cmp(&b.external_id))
         });

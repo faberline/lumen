@@ -84,6 +84,8 @@ fn bm25_higher_tf_scores_strictly_higher() {
     )
     .unwrap();
     let hits = search_match(&e, "c", "rust", MatchOp::Or);
+    // Every engine-produced hit of a scored query keeps its score.
+    assert!(hits.iter().all(|h| h.score.is_some()), "{hits:?}");
     // hi has TF=3, lo has TF=1 → hi must score strictly higher AND
     // sort first. Kills `tf` numerator / denominator operator flips.
     assert_eq!(hits[0].external_id, "hi");

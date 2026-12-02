@@ -111,6 +111,7 @@ impl Engine {
         Ok(match fi {
             FieldIndex::Number(n) => (n.forward_len(), n.segment.is_some()),
             FieldIndex::Hash(h) => (h.forward.len(), h.segment.is_some()),
+            FieldIndex::Boolean(b) => ((b.true_docs.len() + b.false_docs.len()) as usize, false),
             FieldIndex::Keyword(k) => (k.forward_len(), k.segment.is_some()),
             FieldIndex::Set(s) => (s.forward.len(), s.segment.is_some()),
             FieldIndex::Text { idx, .. } => (idx.tokens.len(), idx.segment.is_some()),

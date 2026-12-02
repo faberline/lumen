@@ -207,7 +207,7 @@ fn keyword_missing_last_small_page_bypasses_full_tuple_sort() {
         .unwrap();
     assert_eq!(response.total, DOCS as u64);
     assert!(
-        response.hits.iter().all(|hit| hit.score == 1.0),
+        response.hits.iter().all(|hit| hit.score == Some(1.0)),
         "keyword-present rows retain the constant filter score"
     );
     assert_eq!(
@@ -294,13 +294,13 @@ fn sealed_keyword_bucket_walk_merges_tombstone_and_live_tail_both_orders() {
         ids(&asc),
         ["base-a", "tail-aa", "base-c", "tail-c", "tail-z"]
     );
-    assert!(asc.hits.iter().all(|hit| hit.score == 1.0));
+    assert!(asc.hits.iter().all(|hit| hit.score == Some(1.0)));
     let desc = run(SortOrder::Desc);
     assert_eq!(
         ids(&desc),
         ["tail-z", "base-c", "tail-c", "tail-aa", "base-a"]
     );
-    assert!(desc.hits.iter().all(|hit| hit.score == 1.0));
+    assert!(desc.hits.iter().all(|hit| hit.score == Some(1.0)));
 }
 
 /// Non-keyword/multi-key missing sorts use the exact bounded fallback.

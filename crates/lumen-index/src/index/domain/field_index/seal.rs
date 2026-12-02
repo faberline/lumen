@@ -112,6 +112,9 @@ impl FieldIndex {
             // Vectors are captured as `FrozenField::Vectors`, which owns their
             // rows and is already written through immutable slices below.
             FieldIndex::Vector { .. } => bail!("vector field captured as a column"),
+            FieldIndex::Boolean(_) => {
+                bail!("boolean field persistence is not supported yet (#431)")
+            }
         }
     }
 
@@ -329,6 +332,9 @@ impl FieldIndex {
                 idx.clear_match_rank_cache();
                 idx.tombstones = RoaringBitmap::new(); // re-seal baked deletes in
                 Ok(None)
+            }
+            FieldIndex::Boolean(_) => {
+                bail!("boolean field persistence is not supported yet (#431)")
             }
             FieldIndex::Vector { idx, bytes, .. } => {
                 // Every backend seals its corpus into the SAME columnar

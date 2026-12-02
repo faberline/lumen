@@ -72,6 +72,12 @@ pub(super) fn eval_field_doc_union(
     }
     let mut acc = RoaringBitmap::new();
     match fi {
+        FieldIndex::Boolean(b) => {
+            // A doc holds one value, so only a `min_count` below 2 can match it.
+            if min_count < 2 {
+                acc = &b.true_docs | &b.false_docs;
+            }
+        }
         FieldIndex::Keyword(k) => {
             if k.segment.is_some() {
                 acc = union_owned(k.live_terms(), min_count);

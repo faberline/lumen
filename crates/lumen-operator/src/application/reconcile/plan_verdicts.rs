@@ -69,6 +69,17 @@ pub(super) fn capacity_error(context: &serde_json::Value) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The reconcile-context key carrying the rollout hold of the live read (#540).
+pub(super) const ROLLOUT_HOLD_CONTEXT_KEY: &str = "rolloutHold";
+
+/// Read the rollout hold back out. Absent key = no StatefulSet holds.
+pub(super) fn rollout_hold(context: &serde_json::Value) -> Option<String> {
+    context
+        .get(ROLLOUT_HOLD_CONTEXT_KEY)?
+        .as_str()
+        .map(str::to_string)
+}
+
 /// Read that verdict back out. Absent key = the binding applied.
 pub(super) fn auth_delegation_error(context: &serde_json::Value) -> Option<String> {
     context
