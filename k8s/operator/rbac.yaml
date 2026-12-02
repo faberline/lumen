@@ -60,6 +60,12 @@ rules:
   - apiGroups: [""]
     resources: ["services", "configmaps", "serviceaccounts"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Rollout observer (#540): the partition decision reads each serving pod's
+  # Ready condition and its `controller-revision-hash` label. Read only: no
+  # `watch`, no write verb, and no `pods/exec` or `pods/log`.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
   # Optional scheduled object-storage backups are rendered as CronJobs.
   - apiGroups: ["batch"]
     resources: ["cronjobs"]

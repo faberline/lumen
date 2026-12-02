@@ -101,6 +101,7 @@ pub mod managed_service;
 pub mod member_versions;
 pub mod observation;
 pub mod plan_verdicts;
+pub mod rollout_partitions;
 pub mod shard_usage;
 
 use kube::Client;

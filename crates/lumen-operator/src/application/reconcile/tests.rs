@@ -41,6 +41,7 @@ mod member_versions;
 
 mod peer_identity;
 mod readiness_targets;
+mod rollout_partitions;
 
 mod shard_usage;
 
