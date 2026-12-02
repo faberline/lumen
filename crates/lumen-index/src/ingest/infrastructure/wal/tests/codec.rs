@@ -473,6 +473,33 @@ fn record_without_int64_keeps_its_bytes() {
     put_u32(&mut expected, 1).unwrap();
     put_str(&mut expected, "a").unwrap();
     assert_eq!(rec.encode().unwrap(), expected);
+
+    let rec = WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: IndexRequest {
+            request_id: None,
+            items: vec![IndexItem {
+                external_id: "d1".into(),
+                field: "v".into(),
+                value: FieldValue::Vector(vec![0.25, 0.5]),
+                version: None,
+            }],
+        },
+    });
+    let mut expected = Vec::new();
+    expected.extend_from_slice(WAL_FAST_MAGIC);
+    expected.push(WAL_FORMAT_VERSION);
+    expected.push(WAL_FAST_INDEX);
+    put_str(&mut expected, "docs").unwrap();
+    expected.push(0u8);
+    put_u32(&mut expected, 1).unwrap();
+    put_str(&mut expected, "d1").unwrap();
+    put_str(&mut expected, "v").unwrap();
+    expected.push(3u8); // WAL_VALUE_VECTOR
+    put_u32(&mut expected, 2).unwrap();
+    expected.extend_from_slice(&0.25f32.to_le_bytes());
+    expected.extend_from_slice(&0.5f32.to_le_bytes());
+    assert_eq!(rec.encode().unwrap(), expected);
 }
 
 #[test]
