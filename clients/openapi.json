@@ -2133,6 +2133,14 @@
           {
             "type": "array",
             "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "A JSON array of numbers, kept as `f64`. A `vector` field turns it into\n`Vector` (f32) with `vector_form`; `multi` number fields keep it."
+          },
+          {
+            "type": "array",
+            "items": {
               "type": "string"
             }
           },
@@ -2146,7 +2154,7 @@
             "description": "A JSON boolean. Only a boolean field accepts it."
           }
         ],
-        "description": "Polymorphic field value. Validated against the declared `FieldType`\nat index time; mismatches return 422.\n\nOn the wire, `Vector` is a plain JSON `[f32]` array — `serde(untagged)`\nresolves the variant by JSON shape (string vs number vs list-of-string\nvs list-of-number). `true`/`false` is a boolean."
+        "description": "Polymorphic field value. Validated against the declared `FieldType`\nat index time; mismatches return 422.\n\nOn the wire, a number array decodes to `NumberList` (kept as `f64`); the\nwrite path turns it into `Vector` (`f32`) for a `vector` field with\n`FieldValue::vector_form`. An empty array stays `Vector`. `true`/`false`\nis a boolean."
       },
       "HammingQuery": {
         "type": "object",

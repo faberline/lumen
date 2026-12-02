@@ -61,6 +61,8 @@ fn apply_value(
     field_name: &str,
     telemetry: Option<&mut CommittedApplyTelemetry<'_>>,
 ) -> Result<u64> {
+    let vector_form = value.vector_form();
+    let value: &FieldValue = &vector_form;
     // An Int64 written to a number field is indexed as that number.
     let as_number;
     let value = match value {

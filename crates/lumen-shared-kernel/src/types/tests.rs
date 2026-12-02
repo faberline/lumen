@@ -72,11 +72,10 @@ fn field_spec_vector_missing_dim_rejected() {
 fn vector_value_round_trip_as_float_array() {
     let v: FieldValue = serde_json::from_str("[0.1, 0.2, 0.3]").unwrap();
     match v {
-        FieldValue::Vector(xs) => {
-            assert_eq!(xs.len(), 3);
-            assert!((xs[0] - 0.1).abs() < 1e-6);
+        FieldValue::NumberList(xs) => {
+            assert_eq!(xs, vec![0.1f64, 0.2, 0.3]);
         }
-        _ => panic!("expected Vector, got {v:?}"),
+        _ => panic!("expected NumberList, got {v:?}"),
     }
 }
 
@@ -191,7 +190,7 @@ fn int64_serializes_as_plain_integer() {
 #[test]
 fn field_value_arrays_decode_as_before() {
     let v: FieldValue = serde_json::from_str("[1,2]").unwrap();
-    assert!(matches!(&v, FieldValue::Vector(x) if x == &[1.0f32, 2.0]));
+    assert!(matches!(&v, FieldValue::NumberList(x) if x == &[1.0f64, 2.0]));
     let v: FieldValue = serde_json::from_str("[]").unwrap();
     assert!(matches!(&v, FieldValue::Vector(x) if x.is_empty()));
     let v: FieldValue = serde_json::from_str(r#"["a"]"#).unwrap();
@@ -538,6 +537,79 @@ fn batch_search_item_requires_a_string_collection() {
         wrong_type.to_string().contains("collection"),
         "{wrong_type}"
     );
+}
+
+#[test]
+#[ignore]
+fn decode_index_body_with_vector_field_timing() {
+    use crate::types::document::IndexRequest;
+    let items: Vec<serde_json::Value> = (0..1000)
+        .map(|n| {
+            let vector: Vec<f64> = (0..128).map(|i| i as f64 * 0.001).collect();
+            serde_json::json!({"external_id": format!("d{n}"), "field": "v", "value": vector})
+        })
+        .collect();
+    let body = serde_json::json!({ "items": items }).to_string();
+    let start = std::time::Instant::now();
+    for _ in 0..200 {
+        let _: IndexRequest = serde_json::from_str(&body).unwrap();
+    }
+    let per_body = start.elapsed().as_secs_f64() * 1000.0 / 200.0;
+    println!("decode_ms_per_body={per_body:.4}");
+}
+
+#[test]
+fn number_list_decodes_as_f64_without_rounding() {
+    let v: FieldValue = serde_json::from_str("[0.1, 2]").unwrap();
+    match &v {
+        FieldValue::NumberList(x) => {
+            assert_eq!(x, &vec![0.1f64, 2.0]);
+            assert_eq!(x[0], 0.1f64);
+            assert_ne!(x[0] as f32 as f64, 0.1f64);
+        }
+        _ => panic!("expected NumberList, got {v:?}"),
+    }
+}
+
+#[test]
+fn number_list_set_ignores_order_and_repeats() {
+    let a: FieldValue = serde_json::from_str("[1, 2, 1]").unwrap();
+    let b: FieldValue = serde_json::from_str("[2, 1]").unwrap();
+    assert_eq!(a.number_list_set(), b.number_list_set());
+    assert_eq!(a.number_list_set(), Some(vec![1.0f64, 2.0]));
+    let s = FieldValue::String("a".to_string());
+    assert_eq!(s.number_list_set(), None);
+}
+
+#[test]
+fn number_list_rejects_string_and_non_finite() {
+    assert!(serde_json::from_str::<FieldValue>(r#"[1, "a"]"#).is_err());
+    assert!(serde_json::from_str::<FieldValue>(r#"["a", 1]"#).is_err());
+    assert!(serde_json::from_str::<FieldValue>("[1e999]").is_err());
+}
+
+#[test]
+fn vector_field_value_keeps_its_f32_form() {
+    let v: FieldValue = serde_json::from_str("[0.5, 0.25, 0.1]").unwrap();
+    match v.vector_form().into_owned() {
+        FieldValue::Vector(x) => assert_eq!(x, vec![0.5f32, 0.25, 0.1f32]),
+        other => panic!("expected Vector, got {other:?}"),
+    }
+    let vec_value = FieldValue::Vector(vec![1.0f32]);
+    assert!(matches!(
+        vec_value.vector_form(),
+        std::borrow::Cow::Borrowed(_)
+    ));
+    let s = FieldValue::String("a".to_string());
+    assert!(matches!(s.vector_form(), std::borrow::Cow::Borrowed(_)));
+}
+
+#[test]
+fn empty_array_stays_vector_and_is_missing() {
+    let v: FieldValue = serde_json::from_str("[]").unwrap();
+    assert!(matches!(&v, FieldValue::Vector(x) if x.is_empty()));
+    assert!(v.is_missing());
+    assert!(FieldValue::NumberList(vec![]).is_missing());
 }
 
 #[test]
