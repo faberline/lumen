@@ -11,15 +11,17 @@ use crate::application::reconcile::member_versions::{
 };
 use crate::application::reconcile::plan_verdicts::{
     access_policy_error, auth_delegation_error, capacity_error, check_peer_identity,
-    peer_identity_error, ACCESS_POLICY_CONTEXT_KEY, AUTH_DELEGATION_CONTEXT_KEY,
-    PEER_IDENTITY_CONTEXT_KEY,
+    peer_identity_error, rollout_hold, ACCESS_POLICY_CONTEXT_KEY, AUTH_DELEGATION_CONTEXT_KEY,
+    PEER_IDENTITY_CONTEXT_KEY, ROLLOUT_HOLD_CONTEXT_KEY,
 };
+use crate::application::reconcile::rollout_partitions::plan_rollout_partitions;
 use crate::application::reconcile::shard_usage::cache_key;
 use crate::application::render;
 use crate::domain::lumen_spec::member_versions::summarize_members;
 use crate::domain::lumen_spec::Lumen;
 use crate::infrastructure::kube_access_policy_control::KubeAccessPolicyControl;
 use crate::infrastructure::kube_auth_delegator_control::KubeAuthDelegatorControl;
+use crate::infrastructure::kube_rollout_observer::KubeRolloutObserver;
 
 /// lumen's contribution to the shared operator.
 impl ManagedService for Lumen {
@@ -89,6 +91,19 @@ impl ManagedService for Lumen {
                     serde_json::Value::String(error),
                 );
             }
+            // #540: the partition of each serving StatefulSet comes from its
+            // live state. A failed read fails the reconcile (`?`): nothing is
+            // applied, and the next requeue retries.
+            let observer = KubeRolloutObserver {
+                client: client.clone(),
+            };
+            let rollout = plan_rollout_partitions(&observer, &lumen).await?;
+            if let Some(hold) = &rollout.hold {
+                context.insert(
+                    ROLLOUT_HOLD_CONTEXT_KEY.to_string(),
+                    serde_json::Value::String(hold.clone()),
+                );
+            }
 
             // A non-empty user selector with the default legacy machine type is
             // the Kubernetes-native compatibility path. It is self-contained:
@@ -98,7 +113,8 @@ impl ManagedService for Lumen {
                 && lumen.spec.placement.initial_machine_type
                     == crate::domain::capacity::DEFAULT_INITIAL_MACHINE_TYPE;
             let children = if native_placement {
-                render::render(&lumen).map_err(|error| anyhow::anyhow!(error))?
+                render::render_with_partitions(&lumen, None, &rollout.partitions)
+                    .map_err(|error| anyhow::anyhow!(error))?
             } else {
                 // Empty selectors, tolerations-only placement, and an explicit
                 // non-default machine type retain legacy catalog behavior.
@@ -114,7 +130,7 @@ impl ManagedService for Lumen {
                     &catalog,
                 )
                 .map_err(|rejection| anyhow::anyhow!(rejection.message))?;
-                render::render_with_profile(&lumen, &profile)
+                render::render_with_partitions(&lumen, Some(&profile), &rollout.partitions)
                     .map_err(|error| anyhow::anyhow!(error))?
             };
 
@@ -186,6 +202,8 @@ impl ManagedService for Lumen {
         // The capacity verdict rides the same channel. `reconcile_plan` still
         // refuses an unresolvable profile with `Err`; this only projects it.
         observation.capacity_error = capacity_error(context);
+        // #540: the rollout hold of the live read, same channel again.
+        observation.rollout_hold = rollout_hold(context);
         observation.conditions()
     }
 
