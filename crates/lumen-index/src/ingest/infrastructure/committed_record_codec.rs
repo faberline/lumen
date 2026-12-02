@@ -13,7 +13,6 @@ use crate::ingest::domain::wal_record::{
     WalRecord, WAL_CONTROL_FORMAT_VERSION, WAL_FORMAT_VERSION,
 };
 use crate::shared_kernel::log_entry::RaftLogEntry;
-use crate::shared_kernel::types::document::FieldValue;
 
 const MAGIC: [u8; 4] = *b"LWCS";
 const FORMAT_VERSION: u8 = 1;
@@ -42,40 +41,13 @@ pub(crate) fn read_staged_wal_record(input: &mut dyn Read) -> io::Result<WalReco
 
     let mut record: WalRecord = ciborium::de::from_reader(&mut *input)
         .map_err(|error| invalid(format!("decode staged WAL record: {error}")))?;
-    restore_vector_values(&mut record);
+    record.restore_vector_values();
     validate_record_version(&record)?;
     let mut trailing = [0_u8; 1];
     if input.read(&mut trailing)? != 0 {
         return Err(invalid("trailing bytes in committed-stage WAL record"));
     }
     Ok(record)
-}
-
-/// A staged record stores its vectors as `Vector` (f32), as before the JSON
-/// decoder kept number arrays as `NumberList` (f64). Each `NumberList` value
-/// of an index or replace item becomes the `Vector` it was stored as.
-fn restore_vector_values(record: &mut WalRecord) {
-    match &mut record.entry {
-        RaftLogEntry::Index { req, .. } => {
-            for item in &mut req.items {
-                restore_vector_value(&mut item.value);
-            }
-        }
-        RaftLogEntry::ReplaceDocs { req, .. } => {
-            for doc in &mut req.docs {
-                for value in doc.fields.values_mut() {
-                    restore_vector_value(value);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn restore_vector_value(value: &mut FieldValue) {
-    if matches!(value, FieldValue::NumberList(_)) {
-        *value = value.vector_form().into_owned();
-    }
 }
 
 /// Validate the private stage envelope without decoding a `WalRecord`, then

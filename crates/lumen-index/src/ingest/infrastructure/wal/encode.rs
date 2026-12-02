@@ -189,8 +189,14 @@ impl WalRecord {
             return Ok(bytes);
         }
         let mut bytes = Vec::new();
-        ciborium::ser::into_writer(self, &mut bytes)
-            .map_err(|e| anyhow!("cbor encode WAL record: {e}"))?;
+        if self.has_number_list() {
+            let mut restored = self.clone();
+            restored.restore_vector_values();
+            ciborium::ser::into_writer(&restored, &mut bytes)
+        } else {
+            ciborium::ser::into_writer(self, &mut bytes)
+        }
+        .map_err(|e| anyhow!("cbor encode WAL record: {e}"))?;
         Ok(bytes)
     }
 
@@ -365,7 +371,7 @@ pub(super) fn put_str(bytes: &mut Vec<u8>, s: &str) -> Option<()> {
 #[cfg(test)]
 mod number_list_encode_tests {
     use super::*;
-    use crate::shared_kernel::types::document::IndexItem;
+    use crate::shared_kernel::types::document::{IndexItem, ReplaceDocItem, ReplaceDocsRequest};
 
     fn index_with(value: FieldValue) -> WalRecord {
         WalRecord::new(RaftLogEntry::Index {
@@ -393,5 +399,45 @@ mod number_list_encode_tests {
             .write_fast_index_wire(&mut from_vector)
             .unwrap();
         assert_eq!(from_list, from_vector);
+    }
+
+    fn replace_with(value: FieldValue) -> WalRecord {
+        let fields = std::collections::BTreeMap::from([("v".to_string(), value)]);
+        WalRecord::new(RaftLogEntry::ReplaceDocs {
+            collection_id: "c".into(),
+            req: ReplaceDocsRequest {
+                docs: vec![ReplaceDocItem {
+                    external_id: "a".into(),
+                    version: None,
+                    fields,
+                }],
+            },
+        })
+    }
+
+    #[test]
+    fn replace_record_number_list_encodes_like_the_vector() {
+        let a = replace_with(FieldValue::NumberList(vec![0.1, 0.25]));
+        let b = replace_with(FieldValue::Vector(vec![0.1f32, 0.25]));
+        let bytes_a = a.encode().unwrap();
+        assert_eq!(bytes_a, b.encode().unwrap());
+        // CBOR float32 0.1 is 0xfa 0x3d 0xcc 0xcc 0xcd; CBOR float64 0.1 is 0xfb ...
+        assert!(bytes_a
+            .windows(5)
+            .any(|w| w == [0xfa, 0x3d, 0xcc, 0xcc, 0xcd]));
+        assert!(!bytes_a
+            .windows(9)
+            .any(|w| w == [0xfb, 0x3f, 0xb9, 0x99, 0x99, 0x99, 0x99, 0x99, 0x9a]));
+    }
+
+    #[test]
+    fn replace_record_number_list_is_not_changed_by_encode() {
+        let a = replace_with(FieldValue::NumberList(vec![0.5]));
+        a.encode().unwrap();
+        assert!(matches!(
+            a.entry,
+            RaftLogEntry::ReplaceDocs { ref req, .. }
+                if matches!(req.docs[0].fields.get("v"), Some(FieldValue::NumberList(_)))
+        ));
     }
 }
