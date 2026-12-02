@@ -88,7 +88,7 @@ fn run(e: &Engine, query: QueryNode) -> Vec<(String, f32)> {
     .unwrap()
     .hits
     .into_iter()
-    .map(|h| (h.external_id, h.score))
+    .map(|h| (h.external_id, h.score.expect("scored hit")))
     .collect()
 }
 

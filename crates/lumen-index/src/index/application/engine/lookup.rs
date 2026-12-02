@@ -78,7 +78,7 @@ impl Engine {
             .take(limit)
             .map(|id| SearchHit {
                 external_id: coll.interner.resolve(id).to_string(),
-                score: 1.0,
+                score: Some(1.0),
             })
             .collect();
         let cursor = if hits.len() < total as usize {

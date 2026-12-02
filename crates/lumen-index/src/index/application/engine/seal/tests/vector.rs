@@ -78,7 +78,7 @@ fn run(e: &Engine, query: Vec<f32>, k: u32) -> Vec<(String, u32)> {
         .unwrap()
         .hits
         .into_iter()
-        .map(|h| (h.external_id, h.score.to_bits()))
+        .map(|h| (h.external_id, h.score.expect("scored hit").to_bits()))
         .collect()
 }
 

@@ -66,7 +66,7 @@ fn search_ids(e: &Engine, req: SearchRequest) -> Vec<(String, f32)> {
         .unwrap()
         .hits
         .into_iter()
-        .map(|h| (h.external_id, h.score))
+        .map(|h| (h.external_id, h.score.expect("scored hit")))
         .collect()
 }
 

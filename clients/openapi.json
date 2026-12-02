@@ -2925,8 +2925,7 @@
       "SearchHit": {
         "type": "object",
         "required": [
-          "external_id",
-          "score"
+          "external_id"
         ],
         "properties": {
           "external_id": {
@@ -2934,7 +2933,8 @@
           },
           "score": {
             "type": "number",
-            "format": "float"
+            "format": "float",
+            "nullable": true
           }
         }
       },
