@@ -163,6 +163,11 @@ impl FieldIndex {
                     0
                 }
             }
+            FieldIndex::Boolean(b) => {
+                let before = b.bytes;
+                b.remove(id);
+                before.saturating_sub(b.bytes)
+            }
         }
     }
 }

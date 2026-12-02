@@ -266,6 +266,10 @@ fn state_fingerprint(engine: &Engine) -> serde_json::Value {
                         FieldIndex::Vector { idx, .. } => {
                             serde_json::json!(idx.checkpoint_vector(eid).unwrap())
                         }
+                        FieldIndex::Boolean(index) => serde_json::json!({
+                            "true": index.true_docs.len(),
+                            "false": index.false_docs.len(),
+                        }),
                     };
                     (name, value)
                 })

@@ -88,6 +88,10 @@ impl FrozenField {
                 tombstones: index.tombstones.clone(),
                 bytes: index.bytes,
             }),
+            // A boolean field cannot be captured for a checkpoint yet (#431).
+            FieldIndex::Boolean(_) => {
+                anyhow::bail!("boolean field persistence is not supported yet (#431)")
+            }
             FieldIndex::Text { analyzer, idx } => FieldIndex::Text {
                 analyzer: *analyzer,
                 idx: TextIndex {

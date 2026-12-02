@@ -8,6 +8,7 @@ use std::sync::{Mutex, RwLock};
 use anyhow::{anyhow, Result};
 use roaring::RoaringBitmap;
 
+use crate::index::domain::boolean_index::BooleanIndex;
 use crate::index::domain::fast_hash::FastHashMap;
 use crate::index::domain::field_index::FieldIndex;
 use crate::index::domain::hash_index::HashIndex;
@@ -60,6 +61,10 @@ impl FieldIndex {
         defer_hnsw: bool,
         coverage: Option<VectorCoverageRecorder<'_>>,
     ) -> Result<FieldIndex> {
+        // A boolean field has no segment file yet (persistence is #431).
+        if matches!(spec.storage_type(), FieldType::Boolean) {
+            return Ok(FieldIndex::Boolean(BooleanIndex::default()));
+        }
         let path = dir.join(format!("{field_name}.lseg"));
         let reader = std::sync::Arc::new(
             crate::storage::infrastructure::segment::SegmentReader::open(&path)?,
@@ -241,7 +246,7 @@ impl FieldIndex {
                 })
             }
             FieldType::Int64 => Err(anyhow!("field type `int64` is not indexed yet")),
-            FieldType::Boolean => Err(anyhow!("field type `boolean` is not indexed yet")),
+            FieldType::Boolean => unreachable!("boolean is handled before the segment opens"),
             FieldType::Date => Err(anyhow!("field type `date` is not indexed yet")),
             FieldType::Timestamp => Err(anyhow!("field type `timestamp` is not indexed yet")),
         }

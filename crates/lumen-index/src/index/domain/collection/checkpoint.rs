@@ -82,6 +82,9 @@ impl Collection {
                 .set_members(id)
                 .map(|set| CheckpointValue::Set(set.into_iter().collect()))),
             FieldIndex::Hash(index) => Ok(index.hash_at(id).map(CheckpointValue::Hash)),
+            FieldIndex::Boolean(_) => {
+                anyhow::bail!("boolean field persistence is not supported yet (#431)")
+            }
             FieldIndex::Text { idx, .. } => {
                 if let Some(row) = idx.staged_rows.get(&id) {
                     return Ok(Some(CheckpointValue::StagedText(row.clone())));
