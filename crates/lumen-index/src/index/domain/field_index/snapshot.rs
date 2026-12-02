@@ -160,6 +160,9 @@ impl FieldIndex {
                     .collect(),
                 bytes: h.bytes,
             },
+            FieldIndex::Boolean(_) => {
+                anyhow::bail!("boolean field persistence is not supported yet (#431)")
+            }
         })
     }
 }

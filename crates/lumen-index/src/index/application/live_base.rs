@@ -146,6 +146,7 @@ pub(super) fn install_concurrent_prepared_base(
             FieldIndex::Hash(index) => index.tombstones.extend(newer),
             FieldIndex::Text { idx, .. } => idx.tombstones.extend(newer),
             FieldIndex::Vector { .. } => {}
+            FieldIndex::Boolean(_) => {}
         }
     }
     Ok(())

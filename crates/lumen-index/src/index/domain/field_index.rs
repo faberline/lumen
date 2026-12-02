@@ -9,6 +9,7 @@ mod snapshot;
 
 use anyhow::{anyhow, Result};
 
+use crate::index::domain::boolean_index::BooleanIndex;
 use crate::index::domain::collection::coverage::{FieldAudit, TEXT_UNAUDITABLE};
 use crate::index::domain::hash_index::HashIndex;
 use crate::index::domain::keyword_index::KeywordIndex;
@@ -36,6 +37,7 @@ pub(in crate::index) enum FieldIndex {
         bytes: u64,
     },
     Hash(HashIndex),
+    Boolean(BooleanIndex),
 }
 
 impl std::fmt::Debug for FieldIndex {
@@ -55,6 +57,7 @@ impl std::fmt::Debug for FieldIndex {
                 .field("bytes", bytes)
                 .finish(),
             FieldIndex::Hash(h) => f.debug_tuple("Hash").field(h).finish(),
+            FieldIndex::Boolean(b) => f.debug_tuple("Boolean").field(b).finish(),
         }
     }
 }
@@ -69,7 +72,7 @@ impl FieldIndex {
             FieldType::Keyword => FieldIndex::Keyword(KeywordIndex::default()),
             FieldType::Number => FieldIndex::Number(NumberIndex::default()),
             FieldType::Int64 => return Err(anyhow!("field type `int64` is not indexed yet")),
-            FieldType::Boolean => return Err(anyhow!("field type `boolean` is not indexed yet")),
+            FieldType::Boolean => FieldIndex::Boolean(BooleanIndex::default()),
             FieldType::Date => return Err(anyhow!("field type `date` is not indexed yet")),
             FieldType::Timestamp => {
                 return Err(anyhow!("field type `timestamp` is not indexed yet"))
@@ -97,6 +100,7 @@ impl FieldIndex {
             FieldIndex::Set(_) => FieldType::Set,
             FieldIndex::Vector { .. } => FieldType::Vector,
             FieldIndex::Hash(_) => FieldType::Hash,
+            FieldIndex::Boolean(_) => FieldType::Boolean,
         }
     }
 
@@ -108,6 +112,7 @@ impl FieldIndex {
             FieldIndex::Set(s) => s.bytes,
             FieldIndex::Vector { bytes, .. } => *bytes,
             FieldIndex::Hash(h) => h.bytes,
+            FieldIndex::Boolean(b) => b.bytes,
         }
     }
 
@@ -121,7 +126,8 @@ impl FieldIndex {
             FieldIndex::Keyword(_)
             | FieldIndex::Number(_)
             | FieldIndex::Set(_)
-            | FieldIndex::Hash(_) => FieldAudit::PerId,
+            | FieldIndex::Hash(_)
+            | FieldIndex::Boolean(_) => FieldAudit::PerId,
             FieldIndex::Vector { idx, .. } => FieldAudit::WholeIndex(!idx.is_empty()),
         }
     }
@@ -139,6 +145,7 @@ impl FieldIndex {
             FieldIndex::Number(n) => n.live_number_at(id).is_some(),
             FieldIndex::Set(s) => s.live_set_members(id).is_some(),
             FieldIndex::Hash(h) => h.hash_at(id).is_some(),
+            FieldIndex::Boolean(b) => b.true_docs.contains(id) || b.false_docs.contains(id),
             FieldIndex::Text { .. } | FieldIndex::Vector { .. } => true,
         }
     }
@@ -182,6 +189,10 @@ impl FieldIndex {
                 .values()
                 .collect::<std::collections::HashSet<_>>()
                 .len() as u64,
+            // Distinct values held: `true` and `false`, each once if any doc has it.
+            FieldIndex::Boolean(b) => {
+                u64::from(!b.true_docs.is_empty()) + u64::from(!b.false_docs.is_empty())
+            }
         }
     }
 

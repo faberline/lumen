@@ -91,6 +91,7 @@ impl Engine {
             FieldIndex::Set(s) => (s.forward.len(), 0, s.segment.is_some()),
             FieldIndex::Text { idx, .. } => (0, idx.tokens.len(), idx.segment.is_some()),
             FieldIndex::Vector { .. } => (0, 0, true),
+            FieldIndex::Boolean(b) => ((b.true_docs.len() + b.false_docs.len()) as usize, 0, false),
         })
     }
 }
