@@ -206,13 +206,25 @@ mod tests {
     #[test]
     fn vectors_before_log_keeps_the_vector_wire_bytes() {
         let e = engine_with_vector_collection();
-        let mut entry = index_entry("c", "v", FieldValue::NumberList(vec![0.5, 0.25]));
+        // The bytes a vector write has always written: the f32 vector record.
+        let vector_bytes = WalRecord::new(index_entry(
+            "c",
+            "v",
+            FieldValue::Vector(vec![0.5f32, 0.25]),
+        ))
+        .encode()
+        .unwrap();
 
-        let before = WalRecord::new(entry.clone()).encode().unwrap();
+        // A number list on a vector field is turned into that vector before the
+        // WAL record is built, so it writes the same bytes as the vector write.
+        let mut entry = index_entry("c", "v", FieldValue::NumberList(vec![0.5, 0.25]));
         e.vectors_before_log(&mut entry);
         let after = WalRecord::new(entry.clone()).encode().unwrap();
 
-        assert_eq!(before, after, "a vector write must keep its old WAL bytes");
+        assert_eq!(
+            vector_bytes, after,
+            "a vector write must keep its old WAL bytes"
+        );
         assert!(matches!(index_value(&entry), FieldValue::Vector(_)));
     }
 }

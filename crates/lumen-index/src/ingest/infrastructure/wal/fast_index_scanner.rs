@@ -237,15 +237,19 @@ pub(crate) enum FastIndexValue<'a> {
     Number(f64),
     Int64(i64),
     Vector { values: &'a [u8], len: usize },
+    NumberList { values: &'a [u8], len: usize },
     StringList(FastStringList<'a>),
 }
 
 impl<'a> FastIndexValue<'a> {
-    /// True for an empty list: `Vector { len: 0, .. }` and a `StringList` of 0 values.
+    /// True for an empty list: `Vector { len: 0, .. }`, `NumberList { len: 0, .. }`
+    /// and a `StringList` of 0 values.
     /// The same rule as `FieldValue::is_missing`.
     pub(crate) fn is_missing(&self) -> bool {
         match self {
-            FastIndexValue::Vector { len, .. } => *len == 0,
+            FastIndexValue::Vector { len, .. } | FastIndexValue::NumberList { len, .. } => {
+                *len == 0
+            }
             FastIndexValue::StringList(list) => list.len() == 0,
             FastIndexValue::String(_) | FastIndexValue::Number(_) | FastIndexValue::Int64(_) => {
                 false
@@ -260,6 +264,7 @@ impl<'a> FastIndexValue<'a> {
             FastIndexValue::Int64(v) => Some(*v as f64),
             FastIndexValue::String(_)
             | FastIndexValue::Vector { .. }
+            | FastIndexValue::NumberList { .. }
             | FastIndexValue::StringList(_) => None,
         }
     }

@@ -10,8 +10,8 @@ use crate::ingest::domain::wal_record::{
 };
 use crate::ingest::infrastructure::wal::{
     WAL_FAST_INDEX, WAL_FAST_INDEX_VERSIONED, WAL_FAST_MAGIC, WAL_FAST_TRUNCATE_DOCS,
-    WAL_FAST_UNINDEX_DOCS, WAL_VALUE_INT64, WAL_VALUE_NUMBER, WAL_VALUE_STRING,
-    WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
+    WAL_FAST_UNINDEX_DOCS, WAL_VALUE_INT64, WAL_VALUE_NUMBER, WAL_VALUE_NUMBER_LIST,
+    WAL_VALUE_STRING, WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
 };
 use crate::shared_kernel::log_entry::RaftLogEntry;
 use crate::shared_kernel::types::document::{
@@ -119,16 +119,16 @@ impl WalRecord {
                     }
                 }
                 FieldValue::NumberList(values) => {
-                    out.write_all(&[WAL_VALUE_VECTOR])?;
+                    out.write_all(&[WAL_VALUE_NUMBER_LIST])?;
                     let len = u32::try_from(values.len()).map_err(|_| {
                         std::io::Error::new(
                             std::io::ErrorKind::InvalidInput,
-                            "fast WAL vector count exceeds u32",
+                            "fast WAL number list count exceeds u32",
                         )
                     })?;
                     out.write_all(&len.to_le_bytes())?;
                     for value in values {
-                        out.write_all(&(*value as f32).to_le_bytes())?;
+                        out.write_all(&value.to_le_bytes())?;
                     }
                 }
                 FieldValue::StringList(values) => {
@@ -189,14 +189,8 @@ impl WalRecord {
             return Ok(bytes);
         }
         let mut bytes = Vec::new();
-        if self.has_number_list() {
-            let mut restored = self.clone();
-            restored.restore_vector_values();
-            ciborium::ser::into_writer(&restored, &mut bytes)
-        } else {
-            ciborium::ser::into_writer(self, &mut bytes)
-        }
-        .map_err(|e| anyhow!("cbor encode WAL record: {e}"))?;
+        ciborium::ser::into_writer(self, &mut bytes)
+            .map_err(|e| anyhow!("cbor encode WAL record: {e}"))?;
         Ok(bytes)
     }
 
@@ -268,10 +262,10 @@ impl WalRecord {
                     }
                 }
                 FieldValue::NumberList(v) => {
-                    bytes.push(WAL_VALUE_VECTOR);
+                    bytes.push(WAL_VALUE_NUMBER_LIST);
                     put_u32(&mut bytes, v.len())?;
                     for x in v {
-                        bytes.extend_from_slice(&(*x as f32).to_le_bytes());
+                        bytes.extend_from_slice(&x.to_le_bytes());
                     }
                 }
                 FieldValue::StringList(values) => {
@@ -344,7 +338,7 @@ fn estimate_fast_index_len(collection_id: &str, req: &IndexRequest, versioned: b
             FieldValue::Number(_) | FieldValue::Int64(_) => len += 8,
             FieldValue::Bool(_) => len += 1,
             FieldValue::Vector(v) => len += 4 + v.len() * 4,
-            FieldValue::NumberList(v) => len += 4 + v.len() * 4,
+            FieldValue::NumberList(v) => len += 4 + v.len() * 8,
             FieldValue::StringList(values) => {
                 len += 4;
                 for value in values {
@@ -371,7 +365,9 @@ pub(super) fn put_str(bytes: &mut Vec<u8>, s: &str) -> Option<()> {
 #[cfg(test)]
 mod number_list_encode_tests {
     use super::*;
-    use crate::ingest::infrastructure::wal::fast_index_scanner::{FastIndexScanner, FastIndexValue};
+    use crate::ingest::infrastructure::wal::fast_index_scanner::{
+        FastIndexScanner, FastIndexValue,
+    };
     use crate::shared_kernel::types::document::{IndexItem, ReplaceDocItem, ReplaceDocsRequest};
 
     fn index_with(value: FieldValue) -> WalRecord {

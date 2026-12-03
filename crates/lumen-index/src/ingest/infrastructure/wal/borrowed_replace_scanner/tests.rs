@@ -127,7 +127,7 @@ fn borrows_every_replace_value_and_preserves_document_and_btreemap_order() {
             assert_eq!(values[1].to_bits(), (-0.0f32).to_bits());
             assert!(values[2].is_infinite());
             assert!(
-                matches!(req.docs[0].fields.get("vector"), Some(FieldValue::Vector(owned)) if owned.iter().map(|value| value.to_bits()).eq(values.iter().map(|value| value.to_bits())))
+                matches!(req.docs[0].fields.get("vector"), Some(FieldValue::NumberList(owned)) if owned.iter().map(|value| (*value as f32).to_bits()).eq(values.iter().map(|value| value.to_bits())))
             );
         }
         _ => panic!("vector changed shape"),
