@@ -236,8 +236,16 @@ pub(crate) enum FastIndexValue<'a> {
     String(&'a str),
     Number(f64),
     Int64(i64),
-    Vector { values: &'a [u8], len: usize },
-    NumberList { values: &'a [u8], len: usize },
+    Vector {
+        values: &'a [u8],
+        len: usize,
+    },
+    // No production path reads the bytes yet: a NumberList is not indexed (#652 out of scope).
+    NumberList {
+        #[cfg_attr(not(test), expect(dead_code))]
+        values: &'a [u8],
+        len: usize,
+    },
     StringList(FastStringList<'a>),
 }
 
