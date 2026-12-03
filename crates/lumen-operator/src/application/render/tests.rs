@@ -1166,3 +1166,18 @@ fn single_member_runtime_never_gets_a_partition() {
         json!({ "type": "RollingUpdate" })
     );
 }
+
+/// #486: the serving pod names its runtime exactly as the access Role's
+/// `resourceNames` does, so a whole-runtime check asks about that object.
+#[test]
+fn serving_env_carries_the_runtime_name_that_the_access_role_uses() {
+    let lumen = single_replica();
+    let container = serving_container(&lumen);
+    let env = container["env"].as_array().expect("serving env");
+    let entry = env
+        .iter()
+        .find(|e| e["name"] == "LUMEN_RUNTIME_NAME")
+        .expect("LUMEN_RUNTIME_NAME in serving env");
+    let role_name = &super::access::access_role(&lumen)["rules"][0]["resourceNames"][0];
+    assert_eq!(&entry["value"], role_name);
+}

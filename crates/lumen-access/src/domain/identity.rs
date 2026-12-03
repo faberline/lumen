@@ -21,3 +21,12 @@ pub const COLLECTIONS_RESOURCE: &str = "lumencollections";
 /// The resource instance-wide administration is checked against — backups,
 /// restores, resharding, checkpoints. Deliberately not `lumencollections/*`.
 pub const ADMIN_RESOURCE: &str = "lumenadmin";
+
+/// The resource a whole serving runtime is checked against, named by the
+/// runtime's own name. A grant on it lets a client use every collection of
+/// that runtime without one grant per collection.
+pub const RUNTIMES_RESOURCE: &str = "lumenruntimes";
+
+/// The verb a whole-runtime check asks for, whatever the role. It is the RBAC
+/// name the operator's access Role grants.
+pub const RUNTIME_VERB: &str = "use";

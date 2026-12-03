@@ -30,6 +30,7 @@
 //! | write a collection | `lumen.axiom.dev` | `lumencollections` | collection id | `update` |
 //! | administer a collection | `lumen.axiom.dev` | `lumencollections` | collection id | `delete` |
 //! | instance admin | `lumen.axiom.dev` | `lumenadmin` | — | per role |
+//! | use the whole runtime | `lumen.axiom.dev` | `lumenruntimes` | runtime name | `use` |
 //!
 //! Instance-level endpoints (`/admin/*`) are a *separate resource*, not
 //! wildcard access to every collection. A grant that lets an operator take a
@@ -48,6 +49,8 @@
 //!   `off`/`disabled` serve without authentication and make **no** Kubernetes
 //!   call at all. `required` keeps Managed's private `lumen.axiom.dev`
 //!   audience. `in-cluster` accepts the default KSA token Kubernetes mounts.
+//! - `LUMEN_RUNTIME_NAME` — the runtime name a whole-runtime check names.
+//!   Defaults to `lumen`; the operator sets it to the runtime's name.
 //! - `LUMEN_AUTH_NAMESPACE` — the namespace every `SubjectAccessReview` is
 //!   scoped to. Defaults to `POD_NAMESPACE`, then to the in-cluster
 //!   ServiceAccount namespace file. Both required profiles refuse to start
@@ -68,7 +71,9 @@ use service_auth::k8s::{
     DelegatedAuthError, DelegatedAuthenticator, ResourceAttributes, ServiceAccountPrincipal,
 };
 
-use crate::domain::identity::{ADMIN_RESOURCE, API_GROUP, COLLECTIONS_RESOURCE};
+use crate::domain::identity::{
+    ADMIN_RESOURCE, API_GROUP, COLLECTIONS_RESOURCE, RUNTIMES_RESOURCE, RUNTIME_VERB,
+};
 
 pub use service_auth::Role;
 
@@ -77,6 +82,8 @@ pub use service_auth::Role;
 pub enum AuthTarget<'a> {
     Collection(&'a str),
     Admin,
+    /// The whole serving runtime, named by its runtime name.
+    Runtime(&'a str),
 }
 
 impl AuthTarget<'_> {
@@ -93,6 +100,13 @@ impl AuthTarget<'_> {
             AuthTarget::Admin => {
                 ResourceAttributes::new(API_GROUP, namespace, ADMIN_RESOURCE, None, verb(needed))
             }
+            AuthTarget::Runtime(name) => ResourceAttributes::new(
+                API_GROUP,
+                namespace,
+                RUNTIMES_RESOURCE,
+                Some((*name).to_string()),
+                RUNTIME_VERB,
+            ),
         }
     }
 
@@ -101,6 +115,7 @@ impl AuthTarget<'_> {
         match self {
             AuthTarget::Collection(id) => (*id).to_string(),
             AuthTarget::Admin => ADMIN_RESOURCE.to_string(),
+            AuthTarget::Runtime(name) => (*name).to_string(),
         }
     }
 }
@@ -133,6 +148,9 @@ pub enum AuthContext {
         subject: Arc<str>,
         authenticator: Arc<DelegatedAuthenticator>,
         namespace: Arc<str>,
+        /// True when a whole-runtime grant already decided. `ensure` and
+        /// `ensure_admin` then skip the review.
+        runtime_authorized: bool,
     },
 }
 
@@ -154,6 +172,9 @@ impl std::fmt::Debug for AuthContext {
 impl AuthContext {
     /// Authorize `needed` on one collection.
     pub async fn ensure(&self, collection_id: &str, needed: Role) -> Result<(), AuthErr> {
+        if self.is_runtime_authorized() {
+            return Ok(());
+        }
         self.authorize(AuthTarget::Collection(collection_id), needed)
             .await
     }
@@ -161,7 +182,48 @@ impl AuthContext {
     /// Authorize `needed` on the instance-wide admin surface. A grant on every
     /// collection in the namespace still does not reach here.
     pub async fn ensure_admin(&self, needed: Role) -> Result<(), AuthErr> {
+        if self.is_runtime_authorized() {
+            return Ok(());
+        }
         self.authorize(AuthTarget::Admin, needed).await
+    }
+
+    /// Authorize the use of the whole serving runtime `runtime_name`. Unlike
+    /// `ensure` and `ensure_admin`, this always asks the review.
+    pub async fn ensure_runtime(&self, runtime_name: &str) -> Result<(), AuthErr> {
+        self.authorize(AuthTarget::Runtime(runtime_name), Role::Read)
+            .await
+    }
+
+    /// The same context, marked as already authorized for the whole runtime.
+    pub fn into_runtime_authorized(self) -> Self {
+        match self {
+            AuthContext::Delegated {
+                principal,
+                subject,
+                authenticator,
+                namespace,
+                ..
+            } => AuthContext::Delegated {
+                principal,
+                subject,
+                authenticator,
+                namespace,
+                runtime_authorized: true,
+            },
+            open => open,
+        }
+    }
+
+    /// True only for a delegated context that a whole-runtime grant decided.
+    pub fn is_runtime_authorized(&self) -> bool {
+        matches!(
+            self,
+            AuthContext::Delegated {
+                runtime_authorized: true,
+                ..
+            }
+        )
     }
 
     async fn authorize(&self, target: AuthTarget<'_>, needed: Role) -> Result<(), AuthErr> {
@@ -170,6 +232,7 @@ impl AuthContext {
             subject,
             authenticator,
             namespace,
+            ..
         } = self
         else {
             return Ok(());
