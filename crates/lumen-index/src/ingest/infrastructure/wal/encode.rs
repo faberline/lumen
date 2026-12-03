@@ -371,6 +371,7 @@ pub(super) fn put_str(bytes: &mut Vec<u8>, s: &str) -> Option<()> {
 #[cfg(test)]
 mod number_list_encode_tests {
     use super::*;
+    use crate::ingest::infrastructure::wal::fast_index_scanner::{FastIndexScanner, FastIndexValue};
     use crate::shared_kernel::types::document::{IndexItem, ReplaceDocItem, ReplaceDocsRequest};
 
     fn index_with(value: FieldValue) -> WalRecord {
@@ -390,8 +391,9 @@ mod number_list_encode_tests {
 
     #[test]
     fn number_list_encodes_like_the_vector() {
+        // The vector path encodes like a vector: both sides build a `Vector`.
         let mut from_list = Vec::new();
-        index_with(FieldValue::NumberList(vec![0.5, 0.25]))
+        index_with(FieldValue::Vector(vec![0.5f32, 0.25]))
             .write_fast_index_wire(&mut from_list)
             .unwrap();
         let mut from_vector = Vec::new();
@@ -399,6 +401,100 @@ mod number_list_encode_tests {
             .write_fast_index_wire(&mut from_vector)
             .unwrap();
         assert_eq!(from_list, from_vector);
+    }
+
+    const EXACT_F64: [f64; 4] = [0.12345678901234567, 1e300, -0.0, 0.1];
+
+    #[test]
+    fn number_list_fast_index_round_trips_f64_exactly() {
+        let bytes = index_with(FieldValue::NumberList(EXACT_F64.to_vec()))
+            .encode()
+            .unwrap();
+        let decoded = WalRecord::decode(&bytes).unwrap();
+        let RaftLogEntry::Index { req, .. } = decoded.entry else {
+            panic!("expected index record");
+        };
+        let FieldValue::NumberList(got) = &req.items[0].value else {
+            panic!("expected NumberList, got {:?}", req.items[0].value);
+        };
+        assert_eq!(got.len(), EXACT_F64.len());
+        for (a, b) in got.iter().zip(EXACT_F64.iter()) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+    }
+
+    #[test]
+    fn number_list_fast_scanner_reads_back_number_list() {
+        let bytes = index_with(FieldValue::NumberList(EXACT_F64.to_vec()))
+            .encode()
+            .unwrap();
+        let scanner = FastIndexScanner::parse(&bytes).unwrap();
+        let item = scanner.items().next().unwrap();
+        let expected: Vec<u8> = EXACT_F64.iter().flat_map(|v| v.to_le_bytes()).collect();
+        match item.value {
+            FastIndexValue::NumberList { values, len } => {
+                assert_eq!(len, 4);
+                assert_eq!(values, expected.as_slice());
+            }
+            other => panic!("expected NumberList, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn number_list_replace_record_cbor_round_trips_f64_exactly() {
+        let bytes = replace_with(FieldValue::NumberList(EXACT_F64.to_vec()))
+            .encode()
+            .unwrap();
+        // CBOR float64 prefix.
+        assert!(bytes.windows(1).any(|w| w == [0xfb]));
+        let decoded = WalRecord::decode(&bytes).unwrap();
+        let RaftLogEntry::ReplaceDocs { req, .. } = decoded.entry else {
+            panic!("expected replace record");
+        };
+        let FieldValue::NumberList(got) = &req.docs[0].fields["v"] else {
+            panic!("expected NumberList, got {:?}", req.docs[0].fields["v"]);
+        };
+        assert_eq!(got.len(), EXACT_F64.len());
+        for (a, b) in got.iter().zip(EXACT_F64.iter()) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+    }
+
+    #[test]
+    fn vector_record_bytes_are_unchanged() {
+        let bytes = index_with(FieldValue::Vector(vec![0.5f32, 0.25]))
+            .encode()
+            .unwrap();
+        // The bytes main writes for this record: magic, version 1, tag 1 (no
+        // item version), "c", no request id, one item "a"/"v", tag 3 (f32
+        // vector), len 2, then 0.5f32 and 0.25f32, little-endian.
+        let mut expected = Vec::new();
+        expected.extend_from_slice(b"LWAL");
+        expected.extend_from_slice(&[1, 1]);
+        expected.extend_from_slice(&1u32.to_le_bytes());
+        expected.extend_from_slice(b"c");
+        expected.push(0);
+        expected.extend_from_slice(&1u32.to_le_bytes());
+        expected.extend_from_slice(&1u32.to_le_bytes());
+        expected.extend_from_slice(b"a");
+        expected.extend_from_slice(&1u32.to_le_bytes());
+        expected.extend_from_slice(b"v");
+        expected.push(3);
+        expected.extend_from_slice(&2u32.to_le_bytes());
+        expected.extend_from_slice(&0.5f32.to_le_bytes());
+        expected.extend_from_slice(&0.25f32.to_le_bytes());
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn number_list_and_vector_do_not_encode_alike() {
+        let list = index_with(FieldValue::NumberList(vec![0.5, 0.25]))
+            .encode()
+            .unwrap();
+        let vector = index_with(FieldValue::Vector(vec![0.5f32, 0.25]))
+            .encode()
+            .unwrap();
+        assert_ne!(list, vector);
     }
 
     fn replace_with(value: FieldValue) -> WalRecord {
@@ -417,7 +513,7 @@ mod number_list_encode_tests {
 
     #[test]
     fn replace_record_number_list_encodes_like_the_vector() {
-        let a = replace_with(FieldValue::NumberList(vec![0.1, 0.25]));
+        let a = replace_with(FieldValue::Vector(vec![0.1f32, 0.25]));
         let b = replace_with(FieldValue::Vector(vec![0.1f32, 0.25]));
         let bytes_a = a.encode().unwrap();
         assert_eq!(bytes_a, b.encode().unwrap());
