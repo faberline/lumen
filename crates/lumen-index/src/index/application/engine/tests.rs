@@ -28,6 +28,8 @@ pub(in crate::index) fn build_users_schema() -> CreateCollectionRequest {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -41,6 +43,8 @@ pub(in crate::index) fn build_users_schema() -> CreateCollectionRequest {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -54,6 +58,8 @@ pub(in crate::index) fn build_users_schema() -> CreateCollectionRequest {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -67,6 +73,8 @@ pub(in crate::index) fn build_users_schema() -> CreateCollectionRequest {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -100,6 +108,8 @@ pub(super) fn record_cost_schema(
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -113,6 +123,8 @@ pub(super) fn record_cost_schema(
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -127,6 +139,8 @@ pub(super) fn record_cost_schema(
                 metric: Some(crate::shared_kernel::types::schema::VectorMetric::Cosine),
                 backend: Some(backend),
                 quantize: None,
+                precision: None,
+                scale: None,
                 facetable: false,
             },
         );
@@ -146,6 +160,8 @@ pub(super) fn kw_only_schema() -> CreateCollectionRequest {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );

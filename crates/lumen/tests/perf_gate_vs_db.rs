@@ -3081,6 +3081,8 @@ fn scale_collection_fields() -> std::collections::BTreeMap<String, lumen::types:
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let mut fields = std::collections::BTreeMap::new();

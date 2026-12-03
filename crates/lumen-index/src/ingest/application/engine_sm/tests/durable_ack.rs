@@ -36,6 +36,8 @@ fn create_entry() -> RaftLogEntry {
                     metric: None,
                     backend: None,
                     quantize: None,
+                    precision: None,
+                    scale: None,
                     facetable: false,
                 },
             )]),

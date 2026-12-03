@@ -80,6 +80,8 @@ mod tests {
                 metric: Some(VectorMetric::Cosine),
                 backend: Some(VectorBackend::FlatCpu),
                 quantize: None,
+                precision: None,
+                scale: None,
                 facetable: false,
             },
         );
@@ -93,6 +95,8 @@ mod tests {
                 metric: None,
                 backend: None,
                 quantize: None,
+                precision: None,
+                scale: None,
                 facetable: false,
             },
         );

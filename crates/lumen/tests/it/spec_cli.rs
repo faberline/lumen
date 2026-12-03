@@ -324,6 +324,7 @@ fn field_catalog_matches_the_real_enums() {
             "keyword",
             "number",
             "int64",
+            "decimal",
             "set",
             "vector",
             "hash",
@@ -1233,6 +1234,7 @@ fn dx_field_catalog_matches_runtime_field_capabilities() {
             FieldType::Keyword => "keyword",
             FieldType::Number => "number",
             FieldType::Int64 => "int64",
+            FieldType::Decimal => "decimal",
             FieldType::Set => "set",
             FieldType::Vector => "vector",
             FieldType::Hash => "hash",
@@ -1878,6 +1880,7 @@ fn openapi_field_type_schema_names_the_float64_alias() {
             "keyword",
             "number",
             "int64",
+            "decimal",
             "set",
             "vector",
             "hash",
@@ -1885,7 +1888,7 @@ fn openapi_field_type_schema_names_the_float64_alias() {
             "date",
             "timestamp"
         ]),
-        "the enum keeps the ten type names"
+        "the enum keeps the eleven type names"
     );
 }
 
@@ -1924,6 +1927,24 @@ fn dx_field_catalog_lists_int64_exact_range_and_sort() {
         .find(|entry| entry["type"] == "int64")
         .expect("catalogue omits int64");
     let operations = &int64["operations"];
+    assert_eq!(operations["exact"], true);
+    assert_eq!(operations["range"], true);
+    assert_eq!(operations["sort"], true);
+    assert_eq!(operations["bm25"], false);
+    assert_eq!(operations["hamming"], false);
+}
+
+#[test]
+fn dx_field_catalog_lists_decimal() {
+    let catalog = dx::field_catalog();
+    let fields = catalog["field_types"]
+        .as_array()
+        .expect("field catalogue is an array");
+    let decimal = fields
+        .iter()
+        .find(|entry| entry["type"] == "decimal")
+        .expect("catalogue omits decimal");
+    let operations = &decimal["operations"];
     assert_eq!(operations["exact"], true);
     assert_eq!(operations["range"], true);
     assert_eq!(operations["sort"], true);

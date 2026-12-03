@@ -52,6 +52,8 @@ fn keyword_multi_values_are_a_set() {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
     .normalize();
