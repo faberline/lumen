@@ -39,9 +39,8 @@ pub(crate) fn read_staged_wal_record(input: &mut dyn Read) -> io::Result<WalReco
         return Err(invalid("unsupported committed-stage WAL version"));
     }
 
-    let mut record: WalRecord = ciborium::de::from_reader(&mut *input)
+    let record: WalRecord = ciborium::de::from_reader(&mut *input)
         .map_err(|error| invalid(format!("decode staged WAL record: {error}")))?;
-    record.restore_vector_values();
     validate_record_version(&record)?;
     let mut trailing = [0_u8; 1];
     if input.read(&mut trailing)? != 0 {
@@ -215,12 +214,13 @@ mod tests {
         assert_eq!(collection_id, "orders");
         assert_eq!(req.items[0].external_id, "a");
         assert!(matches!(req.items[0].value, FieldValue::String(ref value) if value == "prefix"));
-        let FieldValue::Vector(values) = &req.items[1].value else {
-            panic!("expected vector");
+        let FieldValue::NumberList(values) = &req.items[1].value else {
+            panic!("expected number list");
         };
-        assert_eq!(values[0].to_bits(), 0x7fc0_0123);
-        assert_eq!(values[1].to_bits(), f32::INFINITY.to_bits());
-        assert_eq!(values[2].to_bits(), f32::NEG_INFINITY.to_bits());
+        // Each f64 narrows back to the f32 it was written from, bit for bit.
+        assert_eq!((values[0] as f32).to_bits(), 0x7fc0_0123);
+        assert_eq!((values[1] as f32).to_bits(), f32::INFINITY.to_bits());
+        assert_eq!((values[2] as f32).to_bits(), f32::NEG_INFINITY.to_bits());
     }
 
     #[test]
@@ -245,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn staged_record_number_list_is_restored_to_vector() {
+    fn staged_record_number_list_is_kept() {
         let record = WalRecord::new(RaftLogEntry::Index {
             collection_id: "orders".into(),
             req: IndexRequest {
@@ -262,11 +262,13 @@ mod tests {
         let RaftLogEntry::Index { req, .. } = decoded.entry else {
             panic!("expected index record");
         };
-        assert!(matches!(&req.items[0].value, FieldValue::Vector(v) if v == &vec![0.5f32, 0.25]));
+        assert!(
+            matches!(&req.items[0].value, FieldValue::NumberList(v) if v == &vec![0.5f64, 0.25])
+        );
     }
 
     #[test]
-    fn staged_replace_record_number_list_is_restored_to_vector() {
+    fn staged_replace_record_number_list_is_kept() {
         let fields = BTreeMap::from([("v".to_string(), FieldValue::NumberList(vec![0.5, 0.25]))]);
         let record = WalRecord::new(RaftLogEntry::ReplaceDocs {
             collection_id: "orders".into(),
@@ -284,7 +286,7 @@ mod tests {
         };
         assert!(matches!(
             req.docs[0].fields.get("v"),
-            Some(FieldValue::Vector(v)) if v == &vec![0.5f32, 0.25]
+            Some(FieldValue::NumberList(v)) if v == &vec![0.5f64, 0.25]
         ));
     }
 

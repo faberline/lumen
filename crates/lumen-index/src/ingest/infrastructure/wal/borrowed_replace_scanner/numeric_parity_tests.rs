@@ -54,8 +54,8 @@ fn integer_vector_components_keep_the_owned_decoders_single_rounding() {
     let RaftLogEntry::ReplaceDocs { req, .. } = WalRecord::decode(&bytes).unwrap().entry else {
         panic!("fixture is replacement")
     };
-    let FieldValue::Vector(expected) = &req.docs[0].fields["vector"] else {
-        panic!("owned decoder returns vector")
+    let FieldValue::NumberList(expected) = &req.docs[0].fields["vector"] else {
+        panic!("owned decoder returns NumberList")
     };
     let scanned = BorrowedReplaceScanner::scan(&bytes, |_| Ok(()))
         .unwrap()
@@ -66,6 +66,9 @@ fn integer_vector_components_keep_the_owned_decoders_single_rounding() {
     };
     assert_eq!(
         actual.map(|v| v.unwrap().to_bits()).collect::<Vec<_>>(),
-        expected.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        expected
+            .iter()
+            .map(|v| (*v as f32).to_bits())
+            .collect::<Vec<_>>()
     );
 }
