@@ -227,11 +227,11 @@ fn bench_search(c: &mut Criterion) {
         b.iter_batched(
             || SearchRequest {
                 routing_key: None,
-                query: QueryNode::Match(MatchQuery {
+                query: Some(QueryNode::Match(MatchQuery {
                     field: "bio".into(),
                     text: "rust".into(),
                     op: MatchOp::And,
-                }),
+                })),
                 limit: 20,
                 offset: 0,
                 cursor: None,
@@ -252,11 +252,11 @@ fn bench_search(c: &mut Criterion) {
         b.iter_batched(
             || SearchRequest {
                 routing_key: None,
-                query: QueryNode::Match(MatchQuery {
+                query: Some(QueryNode::Match(MatchQuery {
                     field: "bio".into(),
                     text: "rust engineer system".into(),
                     op: MatchOp::And,
-                }),
+                })),
                 limit: 20,
                 offset: 0,
                 cursor: None,
@@ -277,10 +277,10 @@ fn bench_search(c: &mut Criterion) {
         b.iter_batched(
             || SearchRequest {
                 routing_key: None,
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "tier".into(),
                     value: FieldValue::String("alpha".into()),
-                }),
+                })),
                 limit: 20,
                 offset: 0,
                 cursor: None,

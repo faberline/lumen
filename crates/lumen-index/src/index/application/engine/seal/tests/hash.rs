@@ -53,11 +53,11 @@ fn index_hash(e: &Engine, eid: &str, hash: u64) {
 
 fn hamming(hash: u64, max: u32) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Hamming(HammingQuery {
+        query: Some(QueryNode::Hamming(HammingQuery {
             field: "sig".into(),
             hash: format!("{hash:016x}"),
             max_distance: max,
-        }),
+        })),
         limit: 100_000,
         offset: 0,
         cursor: None,

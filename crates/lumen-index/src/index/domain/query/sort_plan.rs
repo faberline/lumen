@@ -116,10 +116,11 @@ fn visit_sorted_bucket(
     page: &mut Vec<(u32, f32)>,
     total: &mut u64,
 ) -> Result<bool> {
+    let query = req.legacy_query()?;
     let want = req.limit as usize;
     if sort.len() == 1 {
         for id in docs {
-            if !query_predicate(coll, &req.query, id)? {
+            if !query_predicate(coll, query, id)? {
                 continue;
             }
             let Some(values) = sort_values_for_doc(coll, sort, id)? else {
@@ -140,7 +141,7 @@ fn visit_sorted_bucket(
 
     let mut bucket = Vec::new();
     for id in docs {
-        if !query_predicate(coll, &req.query, id)? {
+        if !query_predicate(coll, query, id)? {
             continue;
         }
         let Some(values) = sort_values_for_doc(coll, sort, id)? else {

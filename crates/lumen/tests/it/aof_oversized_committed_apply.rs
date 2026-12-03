@@ -313,10 +313,10 @@ fn poison_covered_prefix_frame(path: &Path, span: FrameSpan) {
 
 fn term_query(value: &str) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Term(TermQuery {
+        query: Some(QueryNode::Term(TermQuery {
             field: FIELD.to_owned(),
             value: FieldValue::String(value.to_owned()),
-        }),
+        })),
         limit: 2,
         offset: 0,
         cursor: None,

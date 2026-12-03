@@ -351,7 +351,7 @@ fn assert_generic_cbor_source_payload(record: &WalRecord) {
 
 fn search_request(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 64,
         offset: 0,
         cursor: None,

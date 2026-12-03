@@ -251,11 +251,11 @@ fn match_hits(engine: &Engine, text: &str, limit: u32) -> Vec<SearchHit> {
         .search(
             COLLECTION,
             SearchRequest {
-                query: QueryNode::Match(MatchQuery {
+                query: Some(QueryNode::Match(MatchQuery {
                     field: FIELD.to_owned(),
                     text: text.to_owned(),
                     op: MatchOp::And,
-                }),
+                })),
                 limit,
                 offset: 0,
                 cursor: None,

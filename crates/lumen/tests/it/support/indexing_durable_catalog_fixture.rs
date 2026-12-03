@@ -268,10 +268,10 @@ pub(crate) fn assert_keyword_total(engine: &Arc<Engine>, value: &str, expected: 
         .search(
             COLLECTION,
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "kw".into(),
                     value: FieldValue::String(value.into()),
-                }),
+                })),
                 limit: 500,
                 offset: 0,
                 cursor: None,
@@ -295,10 +295,10 @@ pub(crate) fn assert_queries(engine: &Arc<Engine>) {
         .search(
             COLLECTION,
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "kw".into(),
                     value: FieldValue::String("台北市/大安區".into()),
-                }),
+                })),
                 limit: 20,
                 offset: 0,
                 cursor: None,
@@ -318,14 +318,14 @@ pub(crate) fn assert_queries(engine: &Arc<Engine>) {
         .search(
             COLLECTION,
             SearchRequest {
-                query: QueryNode::Terms(TermsQuery {
+                query: Some(QueryNode::Terms(TermsQuery {
                     field: "kw".into(),
                     values: vec![
                         FieldValue::String("台北市/大安區".into()),
                         FieldValue::String(RARE.into()),
                         FieldValue::String("🙂".into()),
                     ],
-                }),
+                })),
                 limit: 20,
                 offset: 0,
                 cursor: None,
@@ -345,10 +345,10 @@ pub(crate) fn assert_queries(engine: &Arc<Engine>) {
         .search(
             COLLECTION,
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "num".into(),
                     value: FieldValue::Number(9001.0),
-                }),
+                })),
                 limit: 500,
                 offset: 0,
                 cursor: None,
@@ -368,13 +368,13 @@ pub(crate) fn assert_queries(engine: &Arc<Engine>) {
         .search(
             COLLECTION,
             SearchRequest {
-                query: QueryNode::Range(RangeQuery {
+                query: Some(QueryNode::Range(RangeQuery {
                     field: "num".into(),
                     gt: None,
                     gte: Some(RangeBound::Number(9001.0)),
                     lt: None,
                     lte: Some(RangeBound::Number(9002.0)),
-                }),
+                })),
                 limit: 20,
                 offset: 0,
                 cursor: None,
@@ -394,11 +394,11 @@ pub(crate) fn assert_queries(engine: &Arc<Engine>) {
         .search(
             COLLECTION,
             SearchRequest {
-                query: QueryNode::Match(MatchQuery {
+                query: Some(QueryNode::Match(MatchQuery {
                     field: "body".into(),
                     text: "body".into(),
                     op: MatchOp::And,
-                }),
+                })),
                 limit: 500,
                 offset: 0,
                 cursor: None,
@@ -423,11 +423,11 @@ pub(crate) fn assert_queries(engine: &Arc<Engine>) {
             .search(
                 COLLECTION,
                 SearchRequest {
-                    query: QueryNode::Match(MatchQuery {
+                    query: Some(QueryNode::Match(MatchQuery {
                         field: "body".into(),
                         text: text.into(),
                         op: MatchOp::And,
-                    }),
+                    })),
                     limit: 20,
                     offset: 0,
                     cursor: None,

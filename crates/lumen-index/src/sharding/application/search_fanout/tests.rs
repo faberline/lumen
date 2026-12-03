@@ -131,10 +131,10 @@ fn merge_shard_search_responses_sorts_by_resolved_number_key() {
 
 fn search_req(sort: Option<Vec<SortSpec>>) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Term(TermQuery {
+        query: Some(QueryNode::Term(TermQuery {
             field: "city".into(),
             value: FieldValue::String("taipei".into()),
-        }),
+        })),
         limit: 3,
         offset: 0,
         cursor: None,
@@ -290,11 +290,11 @@ fn merge_shard_search_responses_page_boundary_inside_equal_score_run() {
 #[test]
 fn merge_shard_search_responses_knn_shaped_request_ranks_score_desc_then_external_id() {
     let mut req = search_req(None);
-    req.query = QueryNode::Knn(KnnQuery {
+    req.query = Some(QueryNode::Knn(KnnQuery {
         field: "embedding".into(),
         vector: vec![0.1, 0.2, 0.3],
         k: 10,
-    });
+    }));
     req.limit = 10;
 
     let s1 = search_resp([hit("k2", 0.9), hit("k4", 0.5)], 2);
@@ -312,7 +312,7 @@ fn merge_shard_search_responses_rrf_shaped_request_pins_score_desc_then_external
     // Pins rule: cross-shard RRF rankings merge by per-shard fused score descending,
     // tie-broken by external_id ascending.
     let mut req = search_req(None);
-    req.query = QueryNode::Rrf(RrfQuery {
+    req.query = Some(QueryNode::Rrf(RrfQuery {
         queries: vec![
             QueryNode::Term(TermQuery {
                 field: "city".into(),
@@ -325,7 +325,7 @@ fn merge_shard_search_responses_rrf_shaped_request_pins_score_desc_then_external
             }),
         ],
         k: 60,
-    });
+    }));
     req.limit = 10;
 
     let s1 = search_resp([hit("r2", 0.03), hit("r4", 0.01)], 2);

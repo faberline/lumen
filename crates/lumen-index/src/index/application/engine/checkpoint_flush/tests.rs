@@ -136,7 +136,7 @@ fn index_doc(
 
 fn req(query: QueryNode, limit: u32) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit,
         offset: 0,
         cursor: None,
