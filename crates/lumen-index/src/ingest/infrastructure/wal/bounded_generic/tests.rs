@@ -253,11 +253,11 @@ fn generic_integer_vector_tokens_keep_direct_f32_rounding() {
         let RaftLogEntry::Index { req, .. } = record.entry else {
             panic!("expected Index")
         };
-        let FieldValue::Vector(vector) = &req.items[0].value else {
-            panic!("expected Vector")
+        let FieldValue::NumberList(vector) = &req.items[0].value else {
+            panic!("expected NumberList")
         };
         assert_eq!(
-            vector[0].to_bits(),
+            (vector[0] as f32).to_bits(),
             0x5f000001,
             "integer vector token was double-rounded"
         );

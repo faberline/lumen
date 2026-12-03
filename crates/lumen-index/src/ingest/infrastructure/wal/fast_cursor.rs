@@ -3,7 +3,8 @@
 use anyhow::{anyhow, Result};
 
 use crate::ingest::infrastructure::wal::{
-    WAL_VALUE_INT64, WAL_VALUE_NUMBER, WAL_VALUE_STRING, WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
+    WAL_VALUE_INT64, WAL_VALUE_NUMBER, WAL_VALUE_NUMBER_LIST, WAL_VALUE_STRING,
+    WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
 };
 use crate::shared_kernel::types::document::FieldValue;
 
@@ -98,6 +99,14 @@ impl<'a> FastCursor<'a> {
                     v.push(self.read_f32()?);
                 }
                 Ok(FieldValue::Vector(v))
+            }
+            WAL_VALUE_NUMBER_LIST => {
+                let len = self.read_u32()? as usize;
+                let mut v = Vec::with_capacity(len);
+                for _ in 0..len {
+                    v.push(self.read_f64()?);
+                }
+                Ok(FieldValue::NumberList(v))
             }
             WAL_VALUE_STRING_LIST => {
                 let len = self.read_u32()? as usize;

@@ -44,7 +44,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for GrowVec<T> {
 pub struct WireFieldValue(pub FieldValue);
 
 enum Scalar {
-    Number(f32),
+    Number(f64),
     String(String),
 }
 
@@ -71,15 +71,17 @@ impl<'de> Deserialize<'de> for Scalar {
             }
 
             fn visit_f64<E: de::Error>(self, value: f64) -> std::result::Result<Self::Value, E> {
-                Ok(Scalar::Number(value as f32))
+                Ok(Scalar::Number(value))
             }
 
+            // Integer tokens keep direct f32 rounding: going through f64 first
+            // would round twice. Float tokens stay exact f64.
             fn visit_i64<E: de::Error>(self, value: i64) -> std::result::Result<Self::Value, E> {
-                Ok(Scalar::Number(value as f32))
+                Ok(Scalar::Number(value as f32 as f64))
             }
 
             fn visit_u64<E: de::Error>(self, value: u64) -> std::result::Result<Self::Value, E> {
-                Ok(Scalar::Number(value as f32))
+                Ok(Scalar::Number(value as f32 as f64))
             }
         }
 
@@ -156,8 +158,12 @@ impl<'de> Deserialize<'de> for WireFieldValue {
                         }
                     }
                 }
+                // A number array is a `NumberList` (exact f64). An empty array
+                // stays an empty `Vector`. The write path narrows a vector
+                // field with `vector_form`, so an f32 value keeps its value.
                 Ok(WireFieldValue(match kind {
-                    Some(true) | None => FieldValue::Vector(numbers),
+                    Some(true) => FieldValue::NumberList(numbers),
+                    None => FieldValue::Vector(Vec::new()),
                     Some(false) => FieldValue::StringList(strings),
                 }))
             }
