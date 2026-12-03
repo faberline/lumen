@@ -74,12 +74,14 @@ impl<'de> Deserialize<'de> for Scalar {
                 Ok(Scalar::Number(value))
             }
 
+            // Integer tokens keep direct f32 rounding: going through f64 first
+            // would round twice. Float tokens stay exact f64.
             fn visit_i64<E: de::Error>(self, value: i64) -> std::result::Result<Self::Value, E> {
-                Ok(Scalar::Number(value as f64))
+                Ok(Scalar::Number(value as f32 as f64))
             }
 
             fn visit_u64<E: de::Error>(self, value: u64) -> std::result::Result<Self::Value, E> {
-                Ok(Scalar::Number(value as f64))
+                Ok(Scalar::Number(value as f32 as f64))
             }
         }
 
