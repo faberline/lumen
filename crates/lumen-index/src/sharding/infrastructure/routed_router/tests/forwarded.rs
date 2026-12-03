@@ -206,10 +206,10 @@ fn search_req(sort: Option<Vec<crate::shared_kernel::types::query::SortSpec>>) -
         query::{QueryNode, TermQuery},
     };
     SearchRequest {
-        query: QueryNode::Term(TermQuery {
+        query: Some(QueryNode::Term(TermQuery {
             field: "city".into(),
             value: FieldValue::String("taipei".into()),
-        }),
+        })),
         limit: 10,
         offset: 0,
         cursor: None,

@@ -131,7 +131,7 @@ fn run(e: &Engine, query: QueryNode, sort: Option<Vec<SortSpec>>) -> SearchRespo
     e.search(
         "orders",
         SearchRequest {
-            query,
+            query: Some(query),
             limit: 100,
             offset: 0,
             cursor: None,
@@ -222,11 +222,11 @@ fn knn_sort_still_rejected() {
         .search(
             "orders",
             SearchRequest {
-                query: QueryNode::Knn(KnnQuery {
+                query: Some(QueryNode::Knn(KnnQuery {
                     field: "v".into(),
                     vector: vec![0.1, 0.2],
                     k: 5,
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,

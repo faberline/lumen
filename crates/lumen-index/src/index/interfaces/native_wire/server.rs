@@ -104,13 +104,13 @@ fn handle_fast_frame(engine: &Engine, frame: &[u8]) -> Result<Vec<u8>> {
             (
                 collection_id,
                 SearchRequest {
-                    query: QueryNode::Range(RangeQuery {
+                    query: Some(QueryNode::Range(RangeQuery {
                         field,
                         gt: None,
                         gte,
                         lt,
                         lte: None,
-                    }),
+                    })),
                     limit,
                     offset: 0,
                     cursor: None,
@@ -134,7 +134,7 @@ fn handle_fast_frame(engine: &Engine, frame: &[u8]) -> Result<Vec<u8>> {
             (
                 collection_id,
                 SearchRequest {
-                    query: QueryNode::And(vec![
+                    query: Some(QueryNode::And(vec![
                         QueryNode::Term(TermQuery {
                             field: term_field,
                             value: FieldValue::String(term_value),
@@ -146,7 +146,7 @@ fn handle_fast_frame(engine: &Engine, frame: &[u8]) -> Result<Vec<u8>> {
                             lt,
                             lte: None,
                         }),
-                    ]),
+                    ])),
                     limit,
                     offset: 0,
                     cursor: None,

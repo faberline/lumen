@@ -97,10 +97,10 @@ fn term_search(e: &Engine, field: &str, value: &str) -> Vec<String> {
     e.search(
         "c",
         SearchRequest {
-            query: QueryNode::Term(TermQuery {
+            query: Some(QueryNode::Term(TermQuery {
                 field: field.into(),
                 value: FieldValue::String(value.into()),
-            }),
+            })),
             limit: 1000,
             offset: 0,
             cursor: None,
@@ -123,11 +123,11 @@ fn match_search(e: &Engine, field: &str, text: &str) -> Vec<String> {
     e.search(
         "c",
         SearchRequest {
-            query: QueryNode::Match(MatchQuery {
+            query: Some(QueryNode::Match(MatchQuery {
                 field: field.into(),
                 text: text.into(),
                 op: MatchOp::Or,
-            }),
+            })),
             limit: 1000,
             offset: 0,
             cursor: None,

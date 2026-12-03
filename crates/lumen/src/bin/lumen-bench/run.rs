@@ -74,7 +74,7 @@ fn run_bool_filter(args: &RunArgs) -> Result<BenchReport> {
             .search(
                 "docs",
                 SearchRequest {
-                    query: QueryNode::And(vec![
+                    query: Some(QueryNode::And(vec![
                         QueryNode::Term(TermQuery {
                             field: "city".into(),
                             value: FieldValue::String("taipei".into()),
@@ -86,7 +86,7 @@ fn run_bool_filter(args: &RunArgs) -> Result<BenchReport> {
                             lt: Some(RangeBound::Number(40.0)),
                             lte: None,
                         }),
-                    ]),
+                    ])),
                     limit: 20,
                     offset: 0,
                     cursor: None,
@@ -109,13 +109,13 @@ fn run_bool_filter(args: &RunArgs) -> Result<BenchReport> {
 
 fn sorted_page_request(limit: u32) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Range(RangeQuery {
+        query: Some(QueryNode::Range(RangeQuery {
             field: "age".into(),
             gt: None,
             gte: Some(RangeBound::Number(0.0)),
             lt: None,
             lte: None,
-        }),
+        })),
         limit,
         offset: 0,
         cursor: None,

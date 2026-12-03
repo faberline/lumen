@@ -135,11 +135,11 @@ fn one_hot(i: usize) -> Vec<f32> {
 
 fn knn(field: &str, i: usize, k: u32) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Knn(KnnQuery {
+        query: Some(QueryNode::Knn(KnnQuery {
             field: field.into(),
             vector: one_hot(i),
             k,
-        }),
+        })),
         limit: k,
         offset: 0,
         cursor: None,

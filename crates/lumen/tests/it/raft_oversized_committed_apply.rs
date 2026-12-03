@@ -183,10 +183,10 @@ fn search_ids(engine: &Engine, exact_keyword: &str) -> Vec<String> {
         .search(
             COLLECTION,
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: FIELD.to_owned(),
                     value: FieldValue::String(exact_keyword.to_owned()),
-                }),
+                })),
                 limit: 2,
                 offset: 0,
                 cursor: None,

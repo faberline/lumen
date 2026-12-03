@@ -79,6 +79,7 @@ pub(in crate::index) fn validate_sort_request(
     collection_id: &str,
     req: &SearchRequest,
 ) -> Result<()> {
+    let query = req.legacy_query()?;
     let Some(sort) = req.sort.as_deref() else {
         return Ok(());
     };
@@ -100,7 +101,7 @@ pub(in crate::index) fn validate_sort_request(
         )
         .into());
     }
-    if !query_can_be_sort_predicate(&req.query) {
+    if !query_can_be_sort_predicate(query) {
         return Err(StorageError::UnsupportedSort(
             "sort cannot be combined with knn, rrf, or hamming queries".into(),
         )

@@ -34,10 +34,10 @@ fn delete_external_id_removes_all_fields() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "email".into(),
                     value: FieldValue::String("a@x.com".into()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -104,9 +104,9 @@ fn truncate_docs_preserves_schema_version_and_never_walks_documents() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Exists(ExistsQuery {
+                query: Some(QueryNode::Exists(ExistsQuery {
                     field: "email".into(),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
