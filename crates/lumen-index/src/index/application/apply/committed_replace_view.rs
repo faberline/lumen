@@ -118,8 +118,10 @@ impl ReplacePlanView for View<'_, '_, '_> {
             (FieldType::Keyword, FieldIndex::Keyword(keyword), FastIndexValue::String(want)) => {
                 keyword_equal(keyword, id, want)
             }
-            (FieldType::Number, FieldIndex::Number(number), FastIndexValue::Number(want)) => {
-                SortableF64::new(want).is_ok_and(|want| number.number_at(id) == Some(want))
+            (FieldType::Number, FieldIndex::Number(number), want) => {
+                want.as_number().is_some_and(|want| {
+                    SortableF64::new(want).is_ok_and(|want| number.number_at(id) == Some(want))
+                })
             }
             (FieldType::Set, FieldIndex::Set(set), FastIndexValue::StringList(want)) => {
                 set_equal(set, id, want)

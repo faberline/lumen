@@ -252,6 +252,17 @@ impl<'a> FastIndexValue<'a> {
             }
         }
     }
+
+    /// The value a `number` field indexes: an `Int64` is read as its f64 value, like the live path.
+    pub(crate) fn as_number(&self) -> Option<f64> {
+        match self {
+            FastIndexValue::Number(v) => Some(*v),
+            FastIndexValue::Int64(v) => Some(*v as f64),
+            FastIndexValue::String(_)
+            | FastIndexValue::Vector { .. }
+            | FastIndexValue::StringList(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

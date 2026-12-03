@@ -1,3 +1,5 @@
+use crate::index::domain::field_index::FieldIndex;
+use crate::index::domain::sortable_f64::SortableF64;
 use std::collections::BTreeMap;
 
 use crate::index::application::apply::committed_replace_apply::tests::{
@@ -199,4 +201,72 @@ fn malformed_wire_is_not_a_stale_noop_and_fragmented_fallback_releases_reservati
     assert!(!completed);
     assert_eq!(actual.changes.budget.snapshot().total, before.total);
     assert_eq!(state_fingerprint(&actual), baseline);
+}
+
+fn stored_replace_numbers(engine: &Engine) -> Vec<f64> {
+    let state = engine.state.read().unwrap();
+    let coll = &state.collections["docs"];
+    let FieldIndex::Number(n) = &coll.fields["n"] else {
+        unreachable!()
+    };
+    let mut values: Vec<f64> = (0..coll.interner.to_eid.len() as u32)
+        .filter_map(|id| n.number_at(id).map(SortableF64::to_f64))
+        .collect();
+    values.sort_by(f64::total_cmp);
+    values
+}
+
+#[test]
+fn borrowed_replace_accepts_int64_on_a_number_field_like_the_owned_path() {
+    let actual = engine();
+    let reference = engine();
+    let big = 9007199254740993_i64;
+    let one = |value: FieldValue| ReplaceDocsRequest {
+        docs: vec![doc("a", None, [("n", value)])],
+    };
+    parity(&actual, &reference, one(FieldValue::Int64(big)), 1);
+    assert_eq!(stored_replace_numbers(&actual), vec![big as f64]);
+    // The same value again, as Int64 and as the equal f64, is an unchanged no-op.
+    for (sequence, value) in [
+        (2, FieldValue::Int64(big)),
+        (3, FieldValue::Number(big as f64)),
+    ] {
+        let got = borrowed(&actual, one(value.clone()), sequence)
+            .map(|r| serde_json::to_value(r).unwrap())
+            .unwrap();
+        assert_eq!(got["results"][0]["fields_skipped"], 1);
+        parity(&actual, &reference, one(value), sequence);
+    }
+    // Two items for one doc and field: Int64(5) then Number(5.0) keep one value.
+    parity(
+        &actual,
+        &reference,
+        ReplaceDocsRequest {
+            docs: vec![
+                doc("b", None, [("n", FieldValue::Int64(5))]),
+                doc("b", None, [("n", FieldValue::Number(5.0))]),
+            ],
+        },
+        4,
+    );
+    assert!(stored_replace_numbers(&actual).contains(&5.0));
+}
+
+#[test]
+fn borrowed_replace_refuses_int64_on_a_keyword_field_with_the_type_mismatch() {
+    let actual = engine();
+    let reference = engine();
+    let req = || ReplaceDocsRequest {
+        docs: vec![doc("a", None, [("kw", FieldValue::Int64(7))])],
+    };
+    let got = serde_json::to_value(borrowed(&actual, req(), 1).unwrap()).unwrap();
+    let want = serde_json::to_value(owned(&reference, req()).unwrap()).unwrap();
+    for body in [&got, &want] {
+        assert_eq!(body["results"][0]["code"], "type_mismatch");
+        assert!(body["results"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("`kw`"));
+    }
+    assert_visible_parity(&actual, &reference);
 }
