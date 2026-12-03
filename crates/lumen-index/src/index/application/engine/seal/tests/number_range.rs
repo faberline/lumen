@@ -46,7 +46,7 @@ fn schema() -> CreateCollectionRequest {
 
 fn req(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 100_000,
         offset: 0,
         cursor: None,
@@ -61,7 +61,7 @@ fn req(query: QueryNode) -> SearchRequest {
 
 fn req_sort(query: QueryNode, field: &str, order: SortOrder) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 100_000,
         offset: 0,
         cursor: None,

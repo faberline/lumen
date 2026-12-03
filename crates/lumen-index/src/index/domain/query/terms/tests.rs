@@ -79,7 +79,7 @@ fn run(e: &Engine, query: QueryNode, sort: Option<Vec<SortSpec>>) -> SearchRespo
     e.search(
         "c",
         SearchRequest {
-            query,
+            query: Some(query),
             limit: 100,
             offset: 0,
             cursor: None,
@@ -322,10 +322,10 @@ fn term_int64_on_keyword_field_still_errors() {
     let res = e.search(
         "c",
         SearchRequest {
-            query: QueryNode::Term(TermQuery {
+            query: Some(QueryNode::Term(TermQuery {
                 field: "status".into(),
                 value: FieldValue::Int64(1),
-            }),
+            })),
             limit: 100,
             offset: 0,
             cursor: None,

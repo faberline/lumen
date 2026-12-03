@@ -414,7 +414,7 @@ fn write_target_aof(path: &Path, case: CapacityCase) -> u64 {
 
 fn search_request(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 16,
         offset: 0,
         cursor: None,

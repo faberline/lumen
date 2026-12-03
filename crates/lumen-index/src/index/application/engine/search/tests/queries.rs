@@ -31,10 +31,10 @@ fn index_and_term_search_keyword() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "email".into(),
                     value: FieldValue::String("a@x.com".into()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -80,11 +80,11 @@ fn match_query_finds_text() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Match(MatchQuery {
+                query: Some(QueryNode::Match(MatchQuery {
                     field: "bio".into(),
                     text: "engineer taipei".into(),
                     op: MatchOp::And,
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -119,11 +119,11 @@ fn search_result_cache_is_cleared_by_index_write() {
     .unwrap();
 
     let req = SearchRequest {
-        query: QueryNode::Match(MatchQuery {
+        query: Some(QueryNode::Match(MatchQuery {
             field: "bio".into(),
             text: "engineer".into(),
             op: MatchOp::Or,
-        }),
+        })),
         limit: 10,
         offset: 0,
         cursor: None,
@@ -209,7 +209,7 @@ fn and_combines_text_term_range() {
         .search(
             "users",
             SearchRequest {
-                query: q,
+                query: Some(q),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -249,10 +249,10 @@ fn number_exact_term_query_matches_only_that_value() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "age".into(),
                     value: FieldValue::Number(30.0),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,

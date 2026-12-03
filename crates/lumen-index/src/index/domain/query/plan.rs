@@ -48,6 +48,7 @@ pub(in crate::index) fn try_plan(
         return Ok(None);
     }
     let want = req.limit as usize;
+    let query = req.legacy_query()?;
 
     // ---- sort by a single number field ----
     if let Some(sort) = &req.sort {
@@ -57,7 +58,7 @@ pub(in crate::index) fn try_plan(
         let Some(FieldIndex::Number(n)) = coll.fields.get(&s.field) else {
             return try_generic_sort_plan(coll, req, sort, sort_after);
         };
-        if query_has_knn(&req.query) {
+        if query_has_knn(query) {
             return Ok(None);
         }
         let number_sort_after = sort_after.and_then(|after| match after.values.as_slice() {
@@ -84,7 +85,7 @@ pub(in crate::index) fn try_plan(
                 }
             }
         };
-        if is_unbounded_range_on_field(&req.query, &s.field) {
+        if is_unbounded_range_on_field(query, &s.field) {
             let mut page: Vec<(u32, f32)> = Vec::with_capacity(want.min(1024));
             let mut total: u64 = 0;
             if let Some(seg) = n.segment_ref() {
@@ -154,7 +155,7 @@ pub(in crate::index) fn try_plan(
         if number_sort_after.is_none() {
             if let Some(out) = eval_number_sort_keyword_term_page(
                 coll,
-                &req.query,
+                query,
                 n,
                 descending,
                 want,
@@ -176,7 +177,7 @@ pub(in crate::index) fn try_plan(
         // walk short-circuits when `visit` returns `Ok(false)`, so a 10-hit page
         // only touches (and caches) the first few values' postings.
         if let Some(seg) = n.segment_ref() {
-            let q = &req.query;
+            let q = query;
             let track_total = req.track_total.is_exact();
             n.sorted_walk_segment(seg.as_ref(), descending, after_bits, |v, id| {
                 if !past_cursor(SortableF64::new(v).map(|s| s.bits()).unwrap_or(0), id) {
@@ -218,7 +219,7 @@ pub(in crate::index) fn try_plan(
                         if !past_cursor(v.bits(), id) {
                             continue;
                         }
-                        if query_predicate(coll, &req.query, id)? {
+                        if query_predicate(coll, query, id)? {
                             total += 1;
                             if page.len() < want {
                                 page.push((id, v.to_f64() as f32));
@@ -240,7 +241,7 @@ pub(in crate::index) fn try_plan(
                         if !past_cursor(v.bits(), id) {
                             continue;
                         }
-                        if query_predicate(coll, &req.query, id)? {
+                        if query_predicate(coll, query, id)? {
                             total += 1;
                             if page.len() < want {
                                 page.push((id, v.to_f64() as f32));
@@ -260,7 +261,7 @@ pub(in crate::index) fn try_plan(
 
     // ---- no sort: standalone term — page = first `limit` of the posting,
     // total = posting length (no HashMap build / sort of the full posting). ----
-    if let QueryNode::Term(t) = &req.query {
+    if let QueryNode::Term(t) = query {
         // Keyword (2h-1) and Set (2h-2) route through the unified accessor;
         // Number stays by-reference. A `Cow` unifies the borrowed (segment OFF)
         // and owned (segment ON) postings so the page+total slice is one path.
@@ -291,7 +292,7 @@ pub(in crate::index) fn try_plan(
     }
 
     // ---- no sort: standalone range early-termination ----
-    if let QueryNode::Range(r) = &req.query {
+    if let QueryNode::Range(r) = query {
         let Some(FieldIndex::Number(n)) = coll.fields.get(&r.field) else {
             return Ok(None);
         };
@@ -335,10 +336,10 @@ pub(in crate::index) fn try_plan(
     // is identical and result order is unspecified (same as standalone term /
     // range planners above), so the bitmap is already the answer set: return its
     // first page while preserving the exact total.
-    if let Some((page, total)) = eval_filter_only_page(coll, &req.query, want)? {
+    if let Some((page, total)) = eval_filter_only_page(coll, query, want)? {
         return Ok(Some((page, total, PlanKind::Posting)));
     }
-    if let Some((bitmap, score)) = eval_filter_only_bitmap(coll, &req.query)? {
+    if let Some((bitmap, score)) = eval_filter_only_bitmap(coll, query)? {
         let total = bitmap.len();
         let page = bitmap
             .into_iter()

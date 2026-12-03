@@ -276,13 +276,13 @@ fn number_read_fixture_engine() -> Engine {
 
 fn number_range_request(start: usize) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Range(RangeQuery {
+        query: Some(QueryNode::Range(RangeQuery {
             field: READ_FIELD.into(),
             gt: None,
             gte: Some(RangeBound::Number(start as f64)),
             lt: Some(RangeBound::Number((start + READ_PAGE_SIZE as usize) as f64)),
             lte: None,
-        }),
+        })),
         limit: READ_PAGE_SIZE,
         offset: 0,
         cursor: None,
@@ -297,13 +297,13 @@ fn number_range_request(start: usize) -> SearchRequest {
 
 fn sorted_number_request(cursor: Option<String>, lower_bound: usize) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Range(RangeQuery {
+        query: Some(QueryNode::Range(RangeQuery {
             field: READ_FIELD.into(),
             gt: None,
             gte: Some(RangeBound::Number(lower_bound as f64)),
             lt: None,
             lte: None,
-        }),
+        })),
         limit: READ_PAGE_SIZE,
         offset: 0,
         cursor,
@@ -442,12 +442,12 @@ fn match_query_latency_floor() {
             .search(
                 "u",
                 SearchRequest {
-                    query: QueryNode::Match(MatchQuery {
+                    query: Some(QueryNode::Match(MatchQuery {
                         // "alpha" is guaranteed in the corpus generator's word list.
                         field: "bio".into(),
                         text: "alpha".into(),
                         op: MatchOp::Or,
-                    }),
+                    })),
                     limit: 20,
                     offset: 0,
                     cursor: None,
@@ -478,10 +478,10 @@ fn term_query_latency_floor() {
             .search(
                 "u",
                 SearchRequest {
-                    query: QueryNode::Term(TermQuery {
+                    query: Some(QueryNode::Term(TermQuery {
                         field: "email".into(),
                         value: FieldValue::String("u0@x.com".into()),
-                    }),
+                    })),
                     limit: 10,
                     offset: 0,
                     cursor: None,

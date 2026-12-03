@@ -60,10 +60,10 @@ fn fixture() -> Fixture {
 
 fn term_query(field: &str, value: &str) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Term(TermQuery {
+        query: Some(QueryNode::Term(TermQuery {
             field: field.into(),
             value: FieldValue::String(value.into()),
-        }),
+        })),
         limit: 20,
         offset: 0,
         cursor: None,

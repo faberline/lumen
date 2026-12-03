@@ -341,7 +341,7 @@ fn append_real_update_and_delete(path: &Path) {
 
 fn search_request(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 16,
         offset: 0,
         cursor: None,

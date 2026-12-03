@@ -42,10 +42,10 @@ fn partial_error_term_ids(engine: &Arc<Engine>, field: &str, value: FieldValue) 
             .search(
                 COLLECTION,
                 SearchRequest {
-                    query: QueryNode::Term(TermQuery {
+                    query: Some(QueryNode::Term(TermQuery {
                         field: field.to_owned(),
                         value,
-                    }),
+                    })),
                     limit: 20,
                     offset: 0,
                     cursor: None,

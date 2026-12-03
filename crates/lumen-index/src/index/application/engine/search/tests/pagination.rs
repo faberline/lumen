@@ -49,11 +49,13 @@ fn unsupported_text_sort_is_rejected_instead_of_silent_score_ranking() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Match(crate::shared_kernel::types::query::MatchQuery {
-                    field: "bio".into(),
-                    text: "rust".into(),
-                    op: MatchOp::And,
-                }),
+                query: Some(QueryNode::Match(
+                    crate::shared_kernel::types::query::MatchQuery {
+                        field: "bio".into(),
+                        text: "rust".into(),
+                        op: MatchOp::And,
+                    },
+                )),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -109,13 +111,15 @@ fn keyword_sort_keyset_pagination_walks_lexicographically() {
         (SortOrder::Desc, vec!["u00", "u02", "u04", "u01", "u03"]),
     ] {
         let base = SearchRequest {
-            query: QueryNode::Range(crate::shared_kernel::types::query::RangeQuery {
-                field: "age".into(),
-                gt: None,
-                gte: None,
-                lt: None,
-                lte: None,
-            }),
+            query: Some(QueryNode::Range(
+                crate::shared_kernel::types::query::RangeQuery {
+                    field: "age".into(),
+                    gt: None,
+                    gte: None,
+                    lt: None,
+                    lte: None,
+                },
+            )),
             limit: 2,
             offset: 0,
             cursor: None,
@@ -167,13 +171,15 @@ fn composite_keyword_number_sort_keyset_paginates_to_oracle() {
     )
     .unwrap();
     let base = SearchRequest {
-        query: QueryNode::Range(crate::shared_kernel::types::query::RangeQuery {
-            field: "age".into(),
-            gt: None,
-            gte: None,
-            lt: None,
-            lte: None,
-        }),
+        query: Some(QueryNode::Range(
+            crate::shared_kernel::types::query::RangeQuery {
+                field: "age".into(),
+                gt: None,
+                gte: None,
+                lt: None,
+                lte: None,
+            },
+        )),
         limit: 2,
         offset: 0,
         cursor: None,
@@ -237,13 +243,15 @@ fn sorted_keyset_pagination_walks_exhaustively_with_ties() {
 
     for order in [SortOrder::Asc, SortOrder::Desc] {
         let base = SearchRequest {
-            query: QueryNode::Range(crate::shared_kernel::types::query::RangeQuery {
-                field: "age".into(),
-                gt: None,
-                gte: None,
-                lt: None,
-                lte: None,
-            }),
+            query: Some(QueryNode::Range(
+                crate::shared_kernel::types::query::RangeQuery {
+                    field: "age".into(),
+                    gt: None,
+                    gte: None,
+                    lt: None,
+                    lte: None,
+                },
+            )),
             limit: 7,
             offset: 0,
             cursor: None,

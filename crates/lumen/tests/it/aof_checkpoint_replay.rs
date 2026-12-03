@@ -287,10 +287,10 @@ fn stage1_capture_barrier_engine_term_ids(
         .search(
             collection,
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: STAGE1_CAPTURE_BARRIER_FIELD.to_owned(),
                     value: FieldValue::String(value.to_owned()),
-                }),
+                })),
                 limit: 16,
                 offset: 0,
                 cursor: None,

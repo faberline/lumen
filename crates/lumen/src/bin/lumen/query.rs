@@ -127,7 +127,7 @@ fn build_search_query_node(args: &QuerySearchArgs) -> Result<lumen::types::Query
 fn build_search_body(args: &QuerySearchArgs) -> Result<(String, serde_json::Value)> {
     let query = build_search_query_node(args)?;
     let request = lumen::types::SearchRequest {
-        query,
+        query: Some(query),
         limit: args.limit,
         offset: 0,
         cursor: None,

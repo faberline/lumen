@@ -12,7 +12,7 @@ fn search_ids(e: &Engine, coll: &str, query: QueryNode) -> (u64, Vec<String>) {
         .search(
             coll,
             SearchRequest {
-                query,
+                query: Some(query),
                 limit: 100,
                 offset: 0,
                 cursor: None,
@@ -256,9 +256,9 @@ fn exists_on_text_field_rejected() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Exists(ExistsQuery {
+                query: Some(QueryNode::Exists(ExistsQuery {
                     field: "bio".into(),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,

@@ -120,7 +120,7 @@ fn run(e: &Engine, query: QueryNode) -> BTreeMap<String, u32> {
     e.search(
         "c",
         SearchRequest {
-            query,
+            query: Some(query),
             limit: 100,
             offset: 0,
             cursor: None,

@@ -15,6 +15,7 @@ pub mod fast_hash;
 pub mod field_coverage;
 pub mod field_index;
 pub mod hash_index;
+pub mod int64_index;
 mod interner;
 pub mod keyword_index;
 pub mod number_index;

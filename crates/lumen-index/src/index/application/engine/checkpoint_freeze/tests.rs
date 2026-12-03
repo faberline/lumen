@@ -78,10 +78,12 @@ fn frozen_checkpoint_replays_the_same_captured_payload_after_live_mutation() {
             .search(
                 "c",
                 SearchRequest {
-                    query: QueryNode::Term(crate::shared_kernel::types::query::TermQuery {
-                        field: "email".into(),
-                        value: FieldValue::String("captured@example.test".into()),
-                    }),
+                    query: Some(QueryNode::Term(
+                        crate::shared_kernel::types::query::TermQuery {
+                            field: "email".into(),
+                            value: FieldValue::String("captured@example.test".into()),
+                        },
+                    )),
                     limit: 10,
                     offset: 0,
                     cursor: None,
@@ -100,11 +102,13 @@ fn frozen_checkpoint_replays_the_same_captured_payload_after_live_mutation() {
             .search(
                 "c",
                 SearchRequest {
-                    query: QueryNode::Match(crate::shared_kernel::types::query::MatchQuery {
-                        field: "bio".into(),
-                        text: "captured".into(),
-                        op: crate::shared_kernel::types::query::MatchOp::And,
-                    }),
+                    query: Some(QueryNode::Match(
+                        crate::shared_kernel::types::query::MatchQuery {
+                            field: "bio".into(),
+                            text: "captured".into(),
+                            op: crate::shared_kernel::types::query::MatchOp::And,
+                        },
+                    )),
                     limit: 10,
                     offset: 0,
                     cursor: None,
@@ -123,9 +127,9 @@ fn frozen_checkpoint_replays_the_same_captured_payload_after_live_mutation() {
                 .search(
                     "c",
                     SearchRequest {
-                        query: QueryNode::Exists(ExistsQuery {
+                        query: Some(QueryNode::Exists(ExistsQuery {
                             field: field.into(),
-                        }),
+                        })),
                         limit: 10,
                         offset: 0,
                         cursor: None,

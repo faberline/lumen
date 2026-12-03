@@ -87,10 +87,10 @@ fn create_collection_supersedes_tombstone_with_fresh_empty_collection() {
         .search(
             "a",
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "email".into(),
                     value: FieldValue::String("old1@x.com".into()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
