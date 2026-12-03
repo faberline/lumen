@@ -140,6 +140,8 @@ fn build_corpus() -> Engine {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -153,6 +155,8 @@ fn build_corpus() -> Engine {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );

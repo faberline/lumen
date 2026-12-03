@@ -23,6 +23,8 @@ fn vector_capacity_schema(
             metric: Some(crate::shared_kernel::types::schema::VectorMetric::L2),
             backend,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );

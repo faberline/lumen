@@ -251,6 +251,8 @@ fn public_replay_growth_wait_starts_its_own_capacity_maintainer() {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let fields = (0..8)

@@ -128,6 +128,8 @@ fn create_collection_supersede_does_not_inherit_deleted_schema() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -141,6 +143,8 @@ fn create_collection_supersede_does_not_inherit_deleted_schema() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );

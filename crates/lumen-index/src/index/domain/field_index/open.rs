@@ -246,6 +246,7 @@ impl FieldIndex {
                 })
             }
             FieldType::Int64 => Err(anyhow!("field type `int64` is not indexed yet")),
+            FieldType::Decimal => Err(anyhow!("field type `decimal` is not indexed yet")),
             FieldType::Boolean => unreachable!("boolean is handled before the segment opens"),
             FieldType::Date => Err(anyhow!("field type `date` is not indexed yet")),
             FieldType::Timestamp => Err(anyhow!("field type `timestamp` is not indexed yet")),

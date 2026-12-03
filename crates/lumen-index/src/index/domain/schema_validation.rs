@@ -13,6 +13,9 @@ use crate::index::domain::storage_error::StorageError;
 use crate::shared_kernel::types::document::FieldValue;
 use crate::shared_kernel::types::schema::{FieldSpec, FieldType};
 
+#[cfg(test)]
+mod tests;
+
 pub(in crate::index) fn validate_schema(schema: &BTreeMap<String, FieldSpec>) -> Result<()> {
     for (name, spec) in schema {
         if name.is_empty() {
@@ -45,6 +48,30 @@ pub(in crate::index) fn validate_schema(schema: &BTreeMap<String, FieldSpec>) ->
             // rather than at index time.
             spec.vector_spec()
                 .map_err(|e| anyhow!("vector field `{name}`: {e}"))?;
+        }
+        // `precision` and `scale` belong to `decimal` only; a decimal needs both.
+        if !matches!(spec.field_type, FieldType::Decimal) {
+            if spec.precision.is_some() || spec.scale.is_some() {
+                bail!(
+                    "field `{name}` of type {:?} does not accept decimal spec keys (precision/scale)",
+                    spec.field_type
+                );
+            }
+        } else {
+            let Some(precision) = spec.precision else {
+                bail!("decimal field `{name}` is missing `precision`");
+            };
+            let Some(scale) = spec.scale else {
+                bail!("decimal field `{name}` is missing `scale`");
+            };
+            if !(1..=38).contains(&precision) {
+                bail!("decimal field `{name}`: `precision` must be 1 to 38, got {precision}");
+            }
+            if scale > precision {
+                bail!(
+                    "decimal field `{name}`: `scale` must be 0 to precision ({precision}), got {scale}"
+                );
+            }
         }
     }
     Ok(())
@@ -241,6 +268,8 @@ mod boolean_tests {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         }
     }
@@ -323,6 +352,8 @@ mod number_list_tests {
             metric: Some(VectorMetric::Cosine),
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         };
         FieldIndex::from_spec(&spec).unwrap()

@@ -93,6 +93,8 @@ fn keyword_schema() -> CreateCollectionRequest {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -111,6 +113,8 @@ fn hnsw_schema() -> CreateCollectionRequest {
             metric: Some(VectorMetric::L2),
             backend: Some(VectorBackend::HnswCpu),
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );

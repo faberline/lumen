@@ -136,10 +136,35 @@ fn int64_spec_is_refused_with_not_indexed_yet() {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let Err(err) = super::FieldIndex::from_spec(&spec) else {
         panic!("int64 must be refused until #299");
+    };
+    assert!(
+        err.to_string().contains("not indexed yet"),
+        "error should say not indexed yet: {err}"
+    );
+}
+
+#[test]
+fn decimal_spec_is_refused_with_not_indexed_yet() {
+    let spec = crate::shared_kernel::types::schema::FieldSpec {
+        field_type: crate::shared_kernel::types::schema::FieldType::Decimal,
+        analyzer: None,
+        multi: None,
+        dim: None,
+        metric: None,
+        backend: None,
+        quantize: None,
+        precision: Some(10),
+        scale: Some(2),
+        facetable: false,
+    };
+    let Err(err) = super::FieldIndex::from_spec(&spec) else {
+        panic!("decimal must be refused until its index slice");
     };
     assert!(
         err.to_string().contains("not indexed yet"),
@@ -161,6 +186,8 @@ fn boolean_schema_is_accepted_by_validate_schema() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -176,6 +203,8 @@ fn boolean_schema_is_accepted_by_validate_schema() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -196,6 +225,8 @@ fn boolean_spec() -> crate::shared_kernel::types::schema::FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -301,6 +332,8 @@ fn scalar_field_types_still_build_as_before() {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let cases = vec![
@@ -376,6 +409,8 @@ fn from_spec_uses_storage_type_for_keyword_multi() {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let idx = FieldIndex::from_spec(&spec).unwrap();
@@ -403,6 +438,8 @@ fn date_schema_is_accepted_by_validate_schema() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -418,6 +455,8 @@ fn date_schema_is_accepted_by_validate_schema() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -439,6 +478,8 @@ fn date_spec_is_refused_with_not_indexed_yet() {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let Err(err) = super::FieldIndex::from_spec(&spec) else {

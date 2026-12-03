@@ -367,6 +367,8 @@ mod large_aof_codec_compatibility {
                     metric: None,
                     backend: None,
                     quantize: None,
+                    precision: None,
+                    scale: None,
                     facetable: false,
                 },
             )]),

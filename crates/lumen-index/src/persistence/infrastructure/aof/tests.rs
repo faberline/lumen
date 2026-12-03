@@ -25,6 +25,8 @@ fn create_entry(coll: &str) -> RaftLogEntry {
                         metric: None,
                         backend: None,
                         quantize: None,
+                        precision: None,
+                        scale: None,
                         facetable: false,
                     },
                 );

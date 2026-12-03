@@ -49,6 +49,8 @@ fn mixed_schema(backend: VectorBackend) -> CreateCollectionRequest {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -62,6 +64,8 @@ fn mixed_schema(backend: VectorBackend) -> CreateCollectionRequest {
             metric: Some(VectorMetric::L2),
             backend: Some(backend),
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
