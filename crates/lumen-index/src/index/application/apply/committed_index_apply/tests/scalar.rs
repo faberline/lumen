@@ -2,7 +2,9 @@ use crate::index::application::apply::committed_index_apply::tests::{
     borrowed, compare_apply, engine, item, request,
 };
 use crate::index::application::apply::committed_index_apply::{composed, BEFORE_ATTACH};
+use crate::index::application::engine::Engine;
 use crate::index::domain::field_index::FieldIndex;
+use crate::index::domain::sortable_f64::SortableF64;
 use crate::ingest::domain::wal_record::WalRecord;
 use crate::ingest::infrastructure::wal::fast_index_scanner::FastIndexScanner;
 use crate::shared_kernel::log_entry::RaftLogEntry;
@@ -275,4 +277,68 @@ fn frozen_checkpoint_slot_forces_real_maintenance_before_sixteenth_private_appen
     let view = composed(&state.collections["docs"].fields["kw"]).unwrap();
     assert!(view.incremental_layer_count() <= 16);
     assert_eq!(view.keyword_at(0).as_deref(), Some("value-16"));
+}
+
+fn stored_numbers(engine: &Engine) -> Vec<f64> {
+    let state = engine.state.read().unwrap();
+    let coll = &state.collections["docs"];
+    let FieldIndex::Number(n) = &coll.fields["n"] else {
+        unreachable!()
+    };
+    let mut values: Vec<f64> = (0..coll.interner.to_eid.len() as u32)
+        .filter_map(|id| n.number_at(id).map(SortableF64::to_f64))
+        .collect();
+    values.sort_by(f64::total_cmp);
+    values
+}
+
+#[test]
+fn borrowed_index_accepts_int64_on_a_number_field_like_the_owned_path() {
+    let actual = engine();
+    let reference = engine();
+    compare_apply(
+        &actual,
+        &reference,
+        &request(
+            vec![item("a", "n", FieldValue::Int64(9007199254740993), None)],
+            None,
+        ),
+        1,
+    );
+    compare_apply(
+        &actual,
+        &reference,
+        &request(
+            vec![
+                item("b", "n", FieldValue::Int64(i64::MIN), None),
+                item("c", "n", FieldValue::Int64(i64::MAX), None),
+            ],
+            None,
+        ),
+        2,
+    );
+    let mut want = vec![
+        9007199254740993_i64 as f64,
+        i64::MIN as f64,
+        i64::MAX as f64,
+    ];
+    want.sort_by(f64::total_cmp);
+    assert_eq!(stored_numbers(&actual), want);
+}
+
+#[test]
+fn borrowed_index_refuses_int64_on_a_keyword_field_with_the_type_mismatch() {
+    let actual = engine();
+    let reference = engine();
+    let req = request(vec![item("a", "kw", FieldValue::Int64(7), None)], None);
+    let got = borrowed(&actual, &req, 1)
+        .map(|r| serde_json::to_value(r).unwrap())
+        .map_err(|e| e.to_string());
+    let wanted = reference
+        .index_inner("docs", req.clone(), None, None)
+        .map(|r| serde_json::to_value(r).unwrap())
+        .map_err(|e| e.to_string());
+    assert_eq!(got, wanted);
+    let err = got.unwrap_err();
+    assert!(err.contains("`kw`") && err.contains("int64"), "{err}");
 }

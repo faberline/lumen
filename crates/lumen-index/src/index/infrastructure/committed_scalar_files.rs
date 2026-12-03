@@ -124,8 +124,9 @@ pub(in crate::index) fn prepare_validated_fields(
                     .checked_add(1)
                     .context("scalar term count overflow")?
             }
-            (FieldType::Number, FastIndexValue::Number(value)) => {
-                SortableF64::new(*value)?;
+            (FieldType::Number, value) if value.as_number().is_some() => {
+                let number = value.as_number().expect("checked by the guard");
+                SortableF64::new(number)?;
                 term_count = term_count
                     .checked_add(1)
                     .context("scalar key count overflow")?;
