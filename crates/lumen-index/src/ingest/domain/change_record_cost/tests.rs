@@ -401,3 +401,76 @@ fn boolean_value_has_a_cost_on_a_boolean_field_and_is_invalid_on_a_keyword_field
     );
     assert!(matches!(result, Err(FieldCostError::Invalid)));
 }
+
+#[test]
+fn int64_value_has_a_number_cost_on_int64_and_number_fields() {
+    use super::text_representation::{field_cost, FieldCostError};
+    use crate::ingest::domain::change_memory_cost::FieldCost;
+
+    let int64_spec = FieldSpec {
+        field_type: FieldType::Int64,
+        analyzer: None,
+        multi: None,
+        dim: None,
+        metric: None,
+        backend: None,
+        quantize: None,
+        facetable: false,
+    };
+    let result = field_cost(
+        &int64_spec,
+        &FieldValue::Int64(5),
+        TextRepresentation::Normalized,
+        None,
+    );
+    assert!(matches!(result, Ok(FieldCost::Number)));
+
+    let result = field_cost(
+        &int64_spec,
+        &FieldValue::Number(5.0),
+        TextRepresentation::Normalized,
+        None,
+    );
+    assert!(matches!(result, Ok(FieldCost::Number)));
+
+    let number_spec = FieldSpec {
+        field_type: FieldType::Number,
+        ..int64_spec.clone()
+    };
+    let result = field_cost(
+        &number_spec,
+        &FieldValue::Int64(5),
+        TextRepresentation::Normalized,
+        None,
+    );
+    assert!(matches!(result, Ok(FieldCost::Number)));
+
+    // Negative control: a fraction or a string on an int64 field is invalid.
+    let result = field_cost(
+        &int64_spec,
+        &FieldValue::Number(1.5),
+        TextRepresentation::Normalized,
+        None,
+    );
+    assert!(matches!(result, Err(FieldCostError::Invalid)));
+    let result = field_cost(
+        &int64_spec,
+        &FieldValue::String("1".into()),
+        TextRepresentation::Normalized,
+        None,
+    );
+    assert!(matches!(result, Err(FieldCostError::Invalid)));
+
+    // A keyword field refuses an int64 value.
+    let keyword_spec = FieldSpec {
+        field_type: FieldType::Keyword,
+        ..int64_spec
+    };
+    let result = field_cost(
+        &keyword_spec,
+        &FieldValue::Int64(5),
+        TextRepresentation::Normalized,
+        None,
+    );
+    assert!(matches!(result, Err(FieldCostError::Invalid)));
+}
