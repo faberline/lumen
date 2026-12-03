@@ -19,7 +19,7 @@ use crate::shared_kernel::log_entry::RaftLogEntry;
 /// apply or checkpoint can hold for seconds. On a multi-thread runtime the
 /// worker hands its other tasks (searches, `/metrics`, `/healthz`) to another
 /// thread first. A current-thread runtime cannot do that and runs it inline.
-fn off_reactor<T>(work: impl FnOnce() -> T) -> T {
+pub(crate) fn off_reactor<T>(work: impl FnOnce() -> T) -> T {
     match tokio::runtime::Handle::try_current() {
         Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
             tokio::task::block_in_place(work)

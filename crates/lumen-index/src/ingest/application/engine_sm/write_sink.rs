@@ -41,7 +41,11 @@ impl RaftWriteSink {
 
 #[async_trait::async_trait]
 impl WriteSink for RaftWriteSink {
-    async fn submit(&self, entry: RaftLogEntry) -> Result<ApplyOutcome> {
+    async fn submit(&self, mut entry: RaftLogEntry) -> Result<ApplyOutcome> {
+        // Takes the state read lock: keep it off the reactor, as admission does.
+        crate::ingest::application::write_coordinator::local_record::off_reactor(|| {
+            self.sm.engine.vectors_before_log(&mut entry)
+        });
         let record = WalRecord::new(entry);
         let raw = Engine::record_owned_bytes(&record.entry).map_err(|error| match error {
             RecordAdmissionError::Overflow => self.prepublication_backpressure(

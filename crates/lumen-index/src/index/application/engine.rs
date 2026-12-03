@@ -17,6 +17,7 @@ mod empty_list_tests;
 mod idempotency;
 pub mod index;
 mod lookup;
+mod number_list_form;
 pub mod raft_dispatch;
 mod reopen;
 pub mod replace;
