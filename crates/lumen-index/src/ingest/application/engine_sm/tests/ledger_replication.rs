@@ -210,6 +210,8 @@ fn ledger_command_does_not_disturb_data_records() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );

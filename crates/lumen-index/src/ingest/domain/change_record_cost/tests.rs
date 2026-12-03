@@ -28,6 +28,8 @@ impl TestContext {
                 metric: None,
                 backend: None,
                 quantize: None,
+                precision: None,
+                scale: None,
                 facetable: false,
             },
         );
@@ -44,6 +46,8 @@ impl TestContext {
                 metric: None,
                 backend: None,
                 quantize: None,
+                precision: None,
+                scale: None,
                 facetable: false,
             },
         );
@@ -379,6 +383,8 @@ fn boolean_value_has_a_cost_on_a_boolean_field_and_is_invalid_on_a_keyword_field
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let result = field_cost(
@@ -415,6 +421,8 @@ fn int64_value_has_a_number_cost_on_int64_and_number_fields() {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let result = field_cost(

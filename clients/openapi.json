@@ -2009,7 +2009,7 @@
       },
       "FieldSpec": {
         "type": "object",
-        "description": "One field declaration inside a collection schema.\n\nThe `dim` / `metric` / `backend` / `quantize` fields are only\nmeaningful when `field_type == FieldType::Vector`; they are\nrejected by schema validation on any other field type.",
+        "description": "One field declaration inside a collection schema.\n\nThe `dim` / `metric` / `backend` / `quantize` fields are only\nmeaningful when `field_type == FieldType::Vector`; they are\nrejected by schema validation on any other field type. The `precision`\nand `scale` fields are only meaningful for `FieldType::Decimal`.",
         "required": [
           "type"
         ],
@@ -2054,6 +2054,13 @@
             "description": "With `type: \"keyword\"`, the field holds a de-duplicated, unordered set of strings\n(the same storage as `type: \"set\"`). Kept as declared: `normalize` does not rewrite it.",
             "nullable": true
           },
+          "precision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Decimal precision, 1..=38. Required when `type == \"decimal\"`, rejected otherwise.",
+            "nullable": true,
+            "minimum": 0
+          },
           "quantize": {
             "allOf": [
               {
@@ -2061,6 +2068,13 @@
               }
             ],
             "nullable": true
+          },
+          "scale": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Decimal scale, 0..=precision. Required when `type == \"decimal\"`, rejected otherwise.",
+            "nullable": true,
+            "minimum": 0
           },
           "type": {
             "$ref": "#/components/schemas/FieldType"
@@ -2106,6 +2120,7 @@
           "keyword",
           "number",
           "int64",
+          "decimal",
           "set",
           "vector",
           "hash",

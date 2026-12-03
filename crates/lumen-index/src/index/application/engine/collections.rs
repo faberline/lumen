@@ -339,6 +339,8 @@ fn enables_facetable_only(existing: &FieldSpec, requested: &FieldSpec) -> bool {
         && requested.facetable
         && *existing
             == FieldSpec {
+                precision: None,
+                scale: None,
                 facetable: false,
                 ..requested.clone()
             }

@@ -72,6 +72,7 @@ impl FieldIndex {
             FieldType::Keyword => FieldIndex::Keyword(KeywordIndex::default()),
             FieldType::Number => FieldIndex::Number(NumberIndex::default()),
             FieldType::Int64 => return Err(anyhow!("field type `int64` is not indexed yet")),
+            FieldType::Decimal => return Err(anyhow!("field type `decimal` is not indexed yet")),
             FieldType::Boolean => FieldIndex::Boolean(BooleanIndex::default()),
             FieldType::Date => return Err(anyhow!("field type `date` is not indexed yet")),
             FieldType::Timestamp => {

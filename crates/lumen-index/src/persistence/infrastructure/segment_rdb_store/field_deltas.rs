@@ -320,6 +320,9 @@ pub(super) fn write_field_deltas(
                 crate::shared_kernel::types::schema::FieldType::Int64 => {
                     return Err(anyhow!("field type `int64` is not indexed yet"));
                 }
+                crate::shared_kernel::types::schema::FieldType::Decimal => {
+                    return Err(anyhow!("field type `decimal` is not indexed yet"));
+                }
                 crate::shared_kernel::types::schema::FieldType::Boolean => {
                     return Err(anyhow!("field type `boolean` is not indexed yet"));
                 }

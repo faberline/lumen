@@ -464,7 +464,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {{
             facetable: Some(false),
             metric: None,
             multi: None,
+            precision: None,
             quantize: None,
+            scale: None,
             type_: models::FieldType::Keyword,
         }},
     );

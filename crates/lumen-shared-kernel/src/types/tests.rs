@@ -14,6 +14,8 @@ fn fs(t: FieldType) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -215,6 +217,39 @@ fn int64_field_type_parses_and_has_capabilities() {
 }
 
 #[test]
+fn decimal_field_spec_round_trips() {
+    let spec: FieldSpec =
+        serde_json::from_str(r#"{"type":"decimal","precision":10,"scale":2}"#).unwrap();
+    assert_eq!(spec.field_type, FieldType::Decimal);
+    assert_eq!(spec.precision, Some(10));
+    assert_eq!(spec.scale, Some(2));
+    assert_eq!(
+        serde_json::to_value(&spec).unwrap(),
+        serde_json::json!({"type":"decimal","precision":10,"scale":2})
+    );
+}
+
+#[test]
+fn precision_and_scale_are_omitted_when_absent() {
+    let spec: FieldSpec = serde_json::from_str(r#"{"type":"keyword"}"#).unwrap();
+    let value = serde_json::to_value(&spec).unwrap();
+    assert!(value.get("precision").is_none(), "{value}");
+    assert!(value.get("scale").is_none(), "{value}");
+}
+
+#[test]
+fn decimal_capabilities() {
+    assert!(FieldType::ALL.contains(&FieldType::Decimal));
+    let caps = FieldType::Decimal.capabilities();
+    assert!(caps.exact && caps.range && caps.sort);
+    assert!(!caps.bm25);
+    assert!(!caps.prefix);
+    assert!(!caps.set_membership);
+    assert!(!caps.vector_search);
+    assert!(!caps.hamming);
+}
+
+#[test]
 fn unknown_field_type_name_is_refused() {
     assert!(serde_json::from_str::<FieldType>("\"int65\"").is_err());
 }
@@ -295,7 +330,7 @@ fn boolean_field_type_parses_and_is_exact_only() {
         FieldType::Boolean
     );
     assert!(FieldType::ALL.contains(&FieldType::Boolean));
-    assert_eq!(FieldType::ALL.len(), 10);
+    assert_eq!(FieldType::ALL.len(), 11);
     assert_eq!(
         FieldType::Boolean.capabilities(),
         FieldCapabilities {
@@ -358,7 +393,7 @@ fn date_field_type_parses_with_exact_range_and_sort() {
         FieldType::Date
     );
     assert!(FieldType::ALL.contains(&FieldType::Date));
-    assert_eq!(FieldType::ALL.len(), 10);
+    assert_eq!(FieldType::ALL.len(), 11);
     assert_eq!(
         FieldType::Date.capabilities(),
         FieldCapabilities {
@@ -624,7 +659,7 @@ fn timestamp_field_type_parses_with_exact_range_and_sort() {
         "\"timestamp\""
     );
     assert!(FieldType::ALL.contains(&FieldType::Timestamp));
-    assert_eq!(FieldType::ALL.len(), 10);
+    assert_eq!(FieldType::ALL.len(), 11);
     assert_eq!(
         FieldType::Timestamp.capabilities(),
         FieldType::Date.capabilities()
