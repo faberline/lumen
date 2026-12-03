@@ -77,6 +77,26 @@ pub(in crate::index) fn validate_boolean_value(value: &FieldValue, field_name: &
     }
 }
 
+/// Accepts an `int64` value for an `int64` field: a JSON integer (`Int64`),
+/// or a `Number` that is an integer within ±2^53. `NaN` and infinity are
+/// refused. Any other value is a typed type mismatch.
+pub(crate) fn int64_value_ok(value: &FieldValue, field_name: &str) -> Result<()> {
+    const MAX_EXACT: f64 = 9007199254740992.0;
+    match value {
+        FieldValue::Int64(_) => Ok(()),
+        FieldValue::Number(x) if x.fract() == 0.0 && x.abs() <= MAX_EXACT => Ok(()),
+        other => Err(StorageError::TypeMismatch {
+            field: field_name.to_string(),
+            expected: FieldType::Int64,
+            got: match other {
+                FieldValue::Number(_) => "number (expected an integer within 2^53)",
+                _ => value_kind(other),
+            },
+        }
+        .into()),
+    }
+}
+
 /// Non-mutating type-check mirroring `apply_value`'s match arms in
 /// `src/index/application/apply.rs`, used by
 /// `replace_one_doc` to validate every field of a `docs:replace` item
@@ -152,6 +172,57 @@ mod int64_tests {
     fn keyword_index_refuses_int64() {
         let fi = FieldIndex::Keyword(KeywordIndex::default());
         assert!(validate_value(&fi, &FieldValue::Int64(7), "tag").is_err());
+    }
+}
+
+#[cfg(test)]
+mod int64_value_tests {
+    use super::*;
+    use crate::index::domain::number_index::NumberIndex;
+
+    #[test]
+    fn int64_field_accepts_int64_and_exact_integral_number() {
+        assert!(int64_value_ok(&FieldValue::Int64(5), "n").is_ok());
+        assert!(int64_value_ok(&FieldValue::Int64(i64::MAX), "n").is_ok());
+        assert!(int64_value_ok(&FieldValue::Int64(i64::MIN), "n").is_ok());
+        assert!(int64_value_ok(&FieldValue::Number(5.0), "n").is_ok());
+        assert!(int64_value_ok(&FieldValue::Number(9007199254740992.0), "n").is_ok());
+        assert!(int64_value_ok(&FieldValue::Number(-9007199254740992.0), "n").is_ok());
+    }
+
+    #[test]
+    fn int64_field_refuses_other_values() {
+        let refused = [
+            FieldValue::Number(1.5),
+            // Negative control: an integral number past 2^53 must fail only on the bound.
+            FieldValue::Number(9007199254740994.0),
+            FieldValue::Number(f64::NAN),
+            FieldValue::Number(f64::INFINITY),
+            FieldValue::String("1".into()),
+            FieldValue::StringList(vec!["1".into()]),
+            FieldValue::Vector(vec![1.0]),
+            FieldValue::Bool(true),
+        ];
+        for value in &refused {
+            let err = int64_value_ok(value, "n").expect_err("value must be refused");
+            assert!(
+                matches!(
+                    err.downcast_ref::<StorageError>(),
+                    Some(StorageError::TypeMismatch {
+                        expected: FieldType::Int64,
+                        ..
+                    })
+                ),
+                "wrong error for {value:?}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn number_field_accepts_int64() {
+        let fi = FieldIndex::Number(NumberIndex::default());
+        assert!(validate_value(&fi, &FieldValue::Int64(7), "count").is_ok());
+        assert!(validate_value(&fi, &FieldValue::Int64(i64::MAX), "count").is_ok());
     }
 }
 
