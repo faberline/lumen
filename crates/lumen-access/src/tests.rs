@@ -10,7 +10,7 @@ use service_auth::k8s::{
 use service_auth::{AsyncVerifier, Role};
 
 use crate::application::authorization::{verb, AuthContext, AuthTarget};
-use crate::domain::identity::{AUDIENCE, COLLECTIONS_RESOURCE};
+use crate::domain::identity::{AUDIENCE, COLLECTIONS_RESOURCE, RUNTIMES_RESOURCE, RUNTIME_VERB};
 use crate::infrastructure::lumen_verifier::LumenVerifier;
 
 /// Which half of the apiserver is unreachable, so an outage in
@@ -192,6 +192,28 @@ fn the_admin_surface_is_a_separate_resource_not_a_wildcard_collection() {
     assert_eq!(attributes.resource, "lumenadmin");
     assert_eq!(attributes.name, None);
     assert_ne!(attributes.resource, COLLECTIONS_RESOURCE);
+}
+
+/// #486: a whole-runtime check names the runtime and uses the `use` verb,
+/// whatever the role asked for.
+#[test]
+fn a_runtime_check_asks_about_that_runtime_by_name() {
+    for role in [Role::Read, Role::Admin] {
+        let attributes = AuthTarget::Runtime("lumen-prod").attributes("serving", role);
+        assert_eq!(attributes.group, "lumen.axiom.dev");
+        assert_eq!(attributes.namespace, "serving");
+        assert_eq!(attributes.resource, "lumenruntimes");
+        assert_eq!(attributes.name.as_deref(), Some("lumen-prod"));
+        assert_eq!(attributes.verb, "use");
+    }
+}
+
+/// #486: the runtime resource and verb are the RBAC names of the Role.
+#[test]
+fn the_runtime_verb_constants_are_the_rbac_names() {
+    assert_eq!(RUNTIMES_RESOURCE, "lumenruntimes");
+    assert_eq!(RUNTIME_VERB, "use");
+    assert_ne!(RUNTIMES_RESOURCE, COLLECTIONS_RESOURCE);
 }
 
 mod authentication;

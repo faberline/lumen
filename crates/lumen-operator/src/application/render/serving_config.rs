@@ -59,6 +59,8 @@ pub(super) fn serving_env(lumen: &Lumen) -> Vec<Value> {
         // always falling back to the balanced default.
         from_cfg("SHARD_MAP_VERSION"),
         from_cfg("VIRTUAL_BUCKET_COUNT"),
+        // #2: the runtime name that the access Role uses in `resourceNames`.
+        json!({ "name": "LUMEN_RUNTIME_NAME", "value": instance(lumen) }),
     ];
     if lumen.spec.log_level.is_some() {
         env.push(from_cfg("LUMEN_LOG_LEVEL"));
