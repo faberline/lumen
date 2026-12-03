@@ -175,7 +175,7 @@ fn apply(sm: &EngineSm, index: u64, entry: RaftLogEntry) {
 
 fn request(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 10,
         offset: 0,
         cursor: None,

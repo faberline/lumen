@@ -148,11 +148,11 @@ fn search(engine: &Engine) -> Result<SearchResponse> {
     engine.search(
         "docs",
         SearchRequest {
-            query: QueryNode::Match(MatchQuery {
+            query: Some(QueryNode::Match(MatchQuery {
                 field: "body".into(),
                 text: "search".into(),
                 op: MatchOp::Or,
-            }),
+            })),
             limit: 10,
             offset: 0,
             cursor: None,

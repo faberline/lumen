@@ -242,7 +242,7 @@ fn target_command() -> Vec<u8> {
 
 fn search_request(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 16,
         offset: 0,
         cursor: None,

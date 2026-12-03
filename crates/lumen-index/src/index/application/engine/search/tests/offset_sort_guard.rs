@@ -80,7 +80,7 @@ fn cat_x() -> QueryNode {
 
 fn base() -> SearchRequest {
     SearchRequest {
-        query: cat_x(),
+        query: Some(cat_x()),
         limit: 2,
         offset: 0,
         cursor: None,

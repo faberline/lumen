@@ -54,11 +54,13 @@ fn index_vec(e: &Engine, eid: &str, v: &[f32]) {
 
 fn knn(query: Vec<f32>, k: u32) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Knn(crate::shared_kernel::types::query::KnnQuery {
-            field: "emb".into(),
-            vector: query,
-            k,
-        }),
+        query: Some(QueryNode::Knn(
+            crate::shared_kernel::types::query::KnnQuery {
+                field: "emb".into(),
+                vector: query,
+                k,
+            },
+        )),
         limit: k,
         offset: 0,
         cursor: None,

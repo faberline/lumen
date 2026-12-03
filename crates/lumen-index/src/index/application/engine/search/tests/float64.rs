@@ -51,7 +51,7 @@ fn search(e: &Engine, query: QueryNode, sort: Option<Vec<SortSpec>>) -> (Vec<Str
         .search(
             "c",
             SearchRequest {
-                query,
+                query: Some(query),
                 limit: 10,
                 offset: 0,
                 cursor: None,

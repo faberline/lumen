@@ -45,7 +45,7 @@ fn schema() -> CreateCollectionRequest {
 
 fn req(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 100_000, // larger than any corpus → page == full match set
         offset: 0,
         cursor: None,

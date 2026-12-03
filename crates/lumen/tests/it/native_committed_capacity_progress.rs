@@ -277,7 +277,7 @@ fn assert_generic_target_source(record: &WalRecord) -> (usize, u32) {
 
 fn search_request(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 16,
         offset: 0,
         cursor: None,

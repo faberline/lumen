@@ -457,7 +457,7 @@ fn frame_payload_bytes(path: &Path, span: FrameSpan) -> u64 {
 
 fn search_request(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 64,
         offset: 0,
         cursor: None,

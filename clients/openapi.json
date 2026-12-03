@@ -2929,9 +2929,6 @@
       "SearchRequest": {
         "type": "object",
         "description": "`POST /collections/{id}/search` body.",
-        "required": [
-          "query"
-        ],
         "properties": {
           "collapse": {
             "type": "string",
@@ -2964,7 +2961,11 @@
             "minimum": 0
           },
           "query": {
-            "$ref": "#/components/schemas/QueryNode"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QueryNode"
+              }
+            ]
           },
           "routing_key": {
             "type": "string",

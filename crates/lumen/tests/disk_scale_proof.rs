@@ -392,7 +392,7 @@ fn search_ids(e: &Engine, coll: &str, query: QueryNode, limit: u32) -> Vec<Strin
     e.search(
         coll,
         SearchRequest {
-            query,
+            query: Some(query),
             limit,
             offset: 0,
             cursor: None,

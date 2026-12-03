@@ -21,10 +21,10 @@ fn term_total(e: &Engine, value: &str) -> (u64, Vec<String>) {
         .search(
             "c",
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "tags".into(),
                     value: FieldValue::String(value.into()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,

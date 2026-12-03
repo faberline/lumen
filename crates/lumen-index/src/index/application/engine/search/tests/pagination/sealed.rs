@@ -46,13 +46,15 @@ fn keyword_sort_paginates_over_sealed_segment_plus_live_tail() {
     .unwrap();
 
     let base = SearchRequest {
-        query: QueryNode::Range(crate::shared_kernel::types::query::RangeQuery {
-            field: "age".into(),
-            gt: None,
-            gte: None,
-            lt: None,
-            lte: None,
-        }),
+        query: Some(QueryNode::Range(
+            crate::shared_kernel::types::query::RangeQuery {
+                field: "age".into(),
+                gt: None,
+                gte: None,
+                lt: None,
+                lte: None,
+            },
+        )),
         limit: 2,
         offset: 0,
         cursor: None,
@@ -119,13 +121,15 @@ fn sorted_keyset_pagination_over_sealed_segment_plus_tail() {
 
     for order in [SortOrder::Asc, SortOrder::Desc] {
         let base = SearchRequest {
-            query: QueryNode::Range(crate::shared_kernel::types::query::RangeQuery {
-                field: "age".into(),
-                gt: None,
-                gte: None,
-                lt: None,
-                lte: None,
-            }),
+            query: Some(QueryNode::Range(
+                crate::shared_kernel::types::query::RangeQuery {
+                    field: "age".into(),
+                    gt: None,
+                    gte: None,
+                    lt: None,
+                    lte: None,
+                },
+            )),
             limit: 5,
             offset: 0,
             cursor: None,

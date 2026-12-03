@@ -191,28 +191,29 @@ pub(in crate::index) fn try_missing_keyword_bitmap_plan(
     sort: &[SortSpec],
     state: &EngineState,
 ) -> Result<Option<(Vec<SearchHit>, u64)>> {
+    let query = req.legacy_query()?;
     let [spec] = sort else {
         return Ok(None);
     };
     if !matches!(spec.missing, SortMissing::First | SortMissing::Last) {
         return Ok(None);
     }
-    if query_has_has_child(&req.query) {
+    if query_has_has_child(query) {
         return Ok(None);
     }
     let Some(FieldIndex::Keyword(keyword)) = coll.fields.get(&spec.field) else {
         return Ok(None);
     };
 
-    let matched = match constant_filter_bitmap_for_missing_sort(coll, &req.query)? {
+    let matched = match constant_filter_bitmap_for_missing_sort(coll, query)? {
         Some(bitmap) => bitmap,
         None => {
-            let universe: BTreeSet<u32> = if query_needs_universe(&req.query) {
+            let universe: BTreeSet<u32> = if query_needs_universe(query) {
                 coll.eid_fields.keys().copied().collect()
             } else {
                 BTreeSet::new()
             };
-            eval_query(coll, collection_id, &req.query, &universe, state)?
+            eval_query(coll, collection_id, query, &universe, state)?
                 .keys()
                 .copied()
                 .collect()

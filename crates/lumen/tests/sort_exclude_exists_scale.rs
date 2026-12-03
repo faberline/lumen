@@ -122,9 +122,9 @@ fn exists_sorted(
     e.search(
         "c",
         SearchRequest {
-            query: QueryNode::Exists(ExistsQuery {
+            query: Some(QueryNode::Exists(ExistsQuery {
                 field: query_field.to_string(),
-            }),
+            })),
             limit: 20,
             offset: 0,
             cursor: None,

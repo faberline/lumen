@@ -134,12 +134,12 @@ mod tests {
         let frame = encode_search_frame(
             "docs",
             &SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "city".to_string(),
                     value: crate::shared_kernel::types::document::FieldValue::String(
                         "taipei".to_string(),
                     ),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,

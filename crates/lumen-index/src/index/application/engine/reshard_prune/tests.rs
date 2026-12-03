@@ -53,10 +53,10 @@ fn prune_has_doc(e: &Engine, collection: &str, eid: &str) -> bool {
         .search(
             collection,
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "email".into(),
                     value: FieldValue::String(format!("{eid}@x.com")),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,

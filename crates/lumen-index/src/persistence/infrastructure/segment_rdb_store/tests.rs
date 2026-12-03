@@ -130,10 +130,10 @@ fn has_keyword(engine: &Engine, value: &str) -> bool {
         .search(
             "u",
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "email".into(),
                     value: FieldValue::String(value.into()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,

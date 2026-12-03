@@ -88,7 +88,7 @@ fn search_ids(e: &Engine, query: QueryNode) -> Vec<String> {
         .search(
             "c",
             SearchRequest {
-                query,
+                query: Some(query),
                 limit: 10,
                 offset: 0,
                 cursor: None,

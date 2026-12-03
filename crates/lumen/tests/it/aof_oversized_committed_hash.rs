@@ -413,7 +413,7 @@ fn poison_covered_prefix_frame(path: &Path, span: FrameSpan) {
 
 fn search_request(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 16,
         offset: 0,
         cursor: None,

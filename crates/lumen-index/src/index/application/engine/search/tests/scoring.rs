@@ -39,11 +39,11 @@ fn search_match(e: &Engine, coll: &str, text: &str, op: MatchOp) -> Vec<SearchHi
     e.search(
         coll,
         SearchRequest {
-            query: QueryNode::Match(MatchQuery {
+            query: Some(QueryNode::Match(MatchQuery {
                 field: "body".into(),
                 text: text.into(),
                 op,
-            }),
+            })),
             limit: 50,
             offset: 0,
             cursor: None,

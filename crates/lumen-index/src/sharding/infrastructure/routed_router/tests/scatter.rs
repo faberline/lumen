@@ -145,10 +145,10 @@ fn index_doc(engine: &Engine, collection_id: &str, external_id: &str, city: &str
 
 fn search_city_req(city: &str) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Term(TermQuery {
+        query: Some(QueryNode::Term(TermQuery {
             field: "city".into(),
             value: FieldValue::String(city.into()),
-        }),
+        })),
         limit: 10,
         offset: 0,
         cursor: None,

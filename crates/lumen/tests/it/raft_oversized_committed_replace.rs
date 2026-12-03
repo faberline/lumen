@@ -361,7 +361,7 @@ fn stale_fields() -> BTreeMap<String, FieldValue> {
 
 fn search_request(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 64,
         offset: 0,
         cursor: None,

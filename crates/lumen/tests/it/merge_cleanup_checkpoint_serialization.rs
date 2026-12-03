@@ -268,10 +268,10 @@ fn exact_ids(engine: &Engine, value: &str) -> Vec<String> {
         .search(
             COLLECTION,
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: FIELD.to_owned(),
                     value: FieldValue::String(value.to_owned()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
