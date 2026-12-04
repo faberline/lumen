@@ -93,6 +93,7 @@ impl Engine {
             FieldIndex::Vector { .. } => (0, 0, true),
             FieldIndex::Boolean(b) => ((b.true_docs.len() + b.false_docs.len()) as usize, 0, false),
             FieldIndex::Int64(i) => (i.forward.len(), 0, false),
+            FieldIndex::Decimal { index, .. } => (index.forward.len(), 0, false),
         })
     }
 }

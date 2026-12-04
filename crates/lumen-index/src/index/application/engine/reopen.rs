@@ -113,6 +113,7 @@ impl Engine {
             FieldIndex::Hash(h) => (h.forward.len(), h.segment.is_some()),
             FieldIndex::Boolean(b) => ((b.true_docs.len() + b.false_docs.len()) as usize, false),
             FieldIndex::Int64(i) => (i.forward.len(), false),
+            FieldIndex::Decimal { index, .. } => (index.forward.len(), false),
             FieldIndex::Keyword(k) => (k.forward_len(), k.segment.is_some()),
             FieldIndex::Set(s) => (s.forward.len(), s.segment.is_some()),
             FieldIndex::Text { idx, .. } => (idx.tokens.len(), idx.segment.is_some()),

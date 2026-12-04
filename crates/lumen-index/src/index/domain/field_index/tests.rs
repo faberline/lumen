@@ -247,9 +247,8 @@ fn int64_holds_and_counts_distinct_values() {
     assert_eq!(fi.unique_terms(), 2);
 }
 
-#[test]
-fn decimal_spec_is_refused_with_not_indexed_yet() {
-    let spec = crate::shared_kernel::types::schema::FieldSpec {
+fn decimal_spec() -> crate::shared_kernel::types::schema::FieldSpec {
+    crate::shared_kernel::types::schema::FieldSpec {
         field_type: crate::shared_kernel::types::schema::FieldType::Decimal,
         analyzer: None,
         multi: None,
@@ -260,13 +259,114 @@ fn decimal_spec_is_refused_with_not_indexed_yet() {
         precision: Some(10),
         scale: Some(2),
         facetable: false,
+    }
+}
+
+#[test]
+fn decimal_spec_builds_a_decimal_index() {
+    let fi =
+        super::FieldIndex::from_spec(&decimal_spec()).expect("a decimal field builds an index");
+    assert!(matches!(
+        fi,
+        super::FieldIndex::Decimal {
+            precision: 10,
+            scale: 2,
+            ..
+        }
+    ));
+    assert_eq!(
+        fi.field_type(),
+        crate::shared_kernel::types::schema::FieldType::Decimal
+    );
+    assert_eq!(fi.bytes(), 0);
+}
+
+#[test]
+fn decimal_open_from_segment_needs_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let fi =
+        super::FieldIndex::open_from_segment(&decimal_spec(), dir.path(), "price", None, false)
+            .expect("a decimal field opens without a segment file");
+    assert!(matches!(
+        fi,
+        super::FieldIndex::Decimal {
+            precision: 10,
+            scale: 2,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn decimal_seal_checkpoint_and_snapshot_return_a_typed_error() {
+    let mut fi = super::FieldIndex::from_spec(&decimal_spec()).unwrap();
+    if let super::FieldIndex::Decimal { index, .. } = &mut fi {
+        index.insert(1, 100);
+    }
+    let dir = tempfile::tempdir().unwrap();
+
+    let Err(err) = fi.write_segment_borrowed("price", dir.path(), 2, 1, &|_| true) else {
+        panic!("a decimal segment write must be refused");
     };
-    let Err(err) = super::FieldIndex::from_spec(&spec) else {
-        panic!("decimal must be refused until its index slice");
+    assert!(err.to_string().contains("not indexed yet"), "{err}");
+
+    let Err(err) = fi.seal_to_segment("price", dir.path(), 2, 1, &|_| true) else {
+        panic!("a decimal seal must be refused");
     };
+    assert!(err.to_string().contains("not indexed yet"), "{err}");
+
+    let interner = crate::index::domain::interner::Interner::default();
+    let Err(err) = fi.to_snapshot(&interner, &[1]) else {
+        panic!("a decimal snapshot must be refused");
+    };
+    assert!(err.to_string().contains("not indexed yet"), "{err}");
+
     assert!(
-        err.to_string().contains("not indexed yet"),
-        "error should say not indexed yet: {err}"
+        !dir.path().join("price.lseg").exists(),
+        "no decimal file format is written"
+    );
+}
+
+/// A collection with a decimal field: its snapshot, checkpoint and seal return the typed
+/// "not indexed yet" error, and no decimal file is written.
+#[test]
+fn decimal_collection_seal_and_snapshot_return_a_typed_error() {
+    use crate::index::domain::collection::Collection;
+    use crate::shared_kernel::types::schema::FieldType;
+
+    let mut schema = std::collections::BTreeMap::new();
+    schema.insert(
+        "k".to_owned(),
+        crate::shared_kernel::types::schema::FieldSpec {
+            field_type: FieldType::Keyword,
+            ..decimal_spec()
+        },
+    );
+    schema.insert("price".to_owned(), decimal_spec());
+    let mut collection = Collection::new(schema).expect("a collection with a decimal field");
+    if let Some(super::FieldIndex::Decimal { index, .. }) = collection.fields.get_mut("price") {
+        index.insert(1, 700);
+    }
+
+    let Err(err) = collection.to_snapshot() else {
+        panic!("a collection snapshot with a decimal field must be refused");
+    };
+    assert!(err.to_string().contains("not indexed yet"), "{err}");
+
+    collection.interner.intern("doc");
+    let Err(err) = collection.checkpoint_value("price", "doc") else {
+        panic!("a decimal checkpoint must be refused");
+    };
+    assert!(err.to_string().contains("not indexed yet"), "{err}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let Err(err) = collection.seal_to_segments(dir.path(), 1) else {
+        panic!("a collection seal with a decimal field must be refused");
+    };
+    assert!(err.to_string().contains("not indexed yet"), "{err}");
+    assert!(
+        !dir.path().join("price.lseg").exists(),
+        "no decimal file format is written"
     );
 }
 
@@ -470,6 +570,13 @@ fn scalar_field_types_still_build_as_before() {
                 ..base()
             },
             "Hash",
+        ),
+        (
+            FieldSpec {
+                field_type: FieldType::Boolean,
+                ..base()
+            },
+            "Boolean",
         ),
         (
             FieldSpec {

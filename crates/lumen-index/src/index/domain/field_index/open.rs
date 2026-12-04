@@ -9,6 +9,7 @@ use anyhow::{anyhow, Result};
 use roaring::RoaringBitmap;
 
 use crate::index::domain::boolean_index::BooleanIndex;
+use crate::index::domain::decimal_index::DecimalIndex;
 use crate::index::domain::fast_hash::FastHashMap;
 use crate::index::domain::field_index::FieldIndex;
 use crate::index::domain::hash_index::HashIndex;
@@ -69,6 +70,15 @@ impl FieldIndex {
         // An int64 field has no segment file yet (persistence is #407).
         if matches!(spec.storage_type(), FieldType::Int64) {
             return Ok(FieldIndex::Int64(Int64Index::default()));
+        }
+        // A decimal field has no segment file yet (persistence is the next child of #436).
+        if matches!(spec.storage_type(), FieldType::Decimal) {
+            let (precision, scale) = super::decimal_precision_scale(spec)?;
+            return Ok(FieldIndex::Decimal {
+                index: DecimalIndex::default(),
+                precision,
+                scale,
+            });
         }
         let path = dir.join(format!("{field_name}.lseg"));
         let reader = std::sync::Arc::new(
@@ -251,7 +261,7 @@ impl FieldIndex {
                 })
             }
             FieldType::Int64 => unreachable!("int64 is handled before the segment opens"),
-            FieldType::Decimal => Err(anyhow!("field type `decimal` is not indexed yet")),
+            FieldType::Decimal => unreachable!("decimal is handled before the segment opens"),
             FieldType::Boolean => unreachable!("boolean is handled before the segment opens"),
             FieldType::Date => Err(anyhow!("field type `date` is not indexed yet")),
             FieldType::Timestamp => Err(anyhow!("field type `timestamp` is not indexed yet")),
