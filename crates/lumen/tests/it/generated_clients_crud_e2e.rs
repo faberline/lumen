@@ -568,3 +568,534 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {{
 fn require_command_fails_when_a_tool_is_missing() {
     require_command("lumen-no-such-tool-xyz");
 }
+
+// Retry class gate (faberline/lumen#533). The generated clients must carry the
+// `x-retry-class` of every operation and apply it: a safe read is retried, a
+// write is retried only with an `Idempotency-Key`, a non-retryable call is sent once.
+
+/// One operation per retry class. The generators read it; no network is used.
+const RETRY_FIXTURE_SPEC: &str = r#"{"openapi":"3.1.0","info":{"title":"retry","version":"1"},"paths":{"/read":{"get":{"operationId":"readThing","x-retry-class":"safe-read","responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"boolean"}}}}}}},"/write":{"post":{"operationId":"writeThing","x-retry-class":"idempotency-key","responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"boolean"}}}}}}},"/mutate":{"delete":{"operationId":"mutateThing","x-retry-class":"non-retryable","responses":{"200":{"description":"ok","content":{"application/json":{"schema":{"type":"boolean"}}}}}}}}}"#;
+
+/// Counts the `x-retry-class` values of the Lumen OpenAPI document: (safe-read, idempotency-key, non-retryable).
+fn retry_class_counts() -> (usize, usize, usize) {
+    let doc: serde_json::Value =
+        serde_json::from_str(&lumen::spec::openapi_json()).expect("parse Lumen OpenAPI document");
+    let (mut safe, mut key, mut non) = (0usize, 0usize, 0usize);
+    for item in doc["paths"].as_object().expect("paths object").values() {
+        for op in item.as_object().expect("path item object").values() {
+            match op.get("x-retry-class").and_then(|class| class.as_str()) {
+                Some("safe-read") => safe += 1,
+                Some("idempotency-key") => key += 1,
+                Some("non-retryable") => non += 1,
+                Some(other) => panic!("unknown x-retry-class {other}"),
+                None => {}
+            }
+        }
+    }
+    assert!(
+        safe + key + non >= 35,
+        "expected 35 or more classified operations, found {}",
+        safe + key + non
+    );
+    assert!(
+        safe > 0 && non > 0,
+        "the count must not pass on an empty classification"
+    );
+    (safe, key, non)
+}
+
+/// All generated files of one language, joined.
+fn generated_text(lang: Lang, spec: &str) -> String {
+    generate(spec, &opts(lang))
+        .expect("generate client")
+        .files
+        .iter()
+        .map(|file| file.contents.to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn generated_clients_expose_the_retry_class_of_every_operation() {
+    let spec = lumen::spec::openapi_json();
+    let (safe, key, non) = retry_class_counts();
+
+    let ts = generated_text(Lang::Ts, &spec);
+    assert_eq!(
+        ts.matches(r#"retryClass: "safe-read""#).count(),
+        safe,
+        "TypeScript safe-read"
+    );
+    assert_eq!(
+        ts.matches(r#"retryClass: "idempotency-key""#).count(),
+        key,
+        "TypeScript idempotency-key"
+    );
+    assert_eq!(
+        ts.matches(r#"retryClass: "non-retryable""#).count(),
+        non,
+        "TypeScript non-retryable"
+    );
+
+    // Two generated clients (Client and AsyncClient), so each operation appears twice.
+    let py = generated_text(Lang::Py, &spec);
+    assert_eq!(
+        py.matches(r#"_retry_attempts(self._retry, "safe-read""#)
+            .count(),
+        2 * safe,
+        "Python safe-read"
+    );
+    assert_eq!(
+        py.matches(r#"_retry_attempts(self._retry, "idempotency-key""#)
+            .count(),
+        2 * key,
+        "Python idempotency-key"
+    );
+    assert_eq!(
+        py.matches(r#"_retry_attempts(self._retry, "non-retryable""#)
+            .count(),
+        2 * non,
+        "Python non-retryable"
+    );
+
+    let rs = generated_text(Lang::Rust, &spec);
+    assert_eq!(
+        rs.matches("_RETRY_CLASS: RetryClass = RetryClass::SafeRead;")
+            .count(),
+        safe,
+        "Rust SafeRead"
+    );
+    assert_eq!(
+        rs.matches("_RETRY_CLASS: RetryClass = RetryClass::IdempotencyKey;")
+            .count(),
+        key,
+        "Rust IdempotencyKey"
+    );
+    assert_eq!(
+        rs.matches("_RETRY_CLASS: RetryClass = RetryClass::NonRetryable;")
+            .count(),
+        non,
+        "Rust NonRetryable"
+    );
+
+    // Negative control: reclassify every safe read as non-retryable. The TypeScript
+    // output must follow the spec, so the test reads the class and not a constant.
+    let changed = spec.replace(
+        "\"x-retry-class\": \"safe-read\"",
+        "\"x-retry-class\": \"non-retryable\"",
+    );
+    let ts_changed = generated_text(Lang::Ts, &changed);
+    assert_eq!(
+        ts_changed.matches(r#"retryClass: "safe-read""#).count(),
+        0,
+        "negative control: no safe-read left"
+    );
+    assert_eq!(
+        ts_changed.matches(r#"retryClass: "non-retryable""#).count(),
+        safe + non,
+        "negative control: reclassified reads must be non-retryable"
+    );
+}
+
+/// A mock that answers the scripted status for each hit, then 200.
+struct RetryMockState {
+    hits: std::sync::atomic::AtomicUsize,
+    keyed: std::sync::atomic::AtomicUsize,
+    script: Vec<u16>,
+}
+
+async fn retry_mock_answer(
+    axum::extract::State(state): axum::extract::State<Arc<RetryMockState>>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let n = state.hits.fetch_add(1, Ordering::SeqCst);
+    if headers
+        .get("idempotency-key")
+        .is_some_and(|value| !value.is_empty())
+    {
+        state.keyed.fetch_add(1, Ordering::SeqCst);
+    }
+    let status = axum::http::StatusCode::from_u16(state.script.get(n).copied().unwrap_or(200))
+        .expect("valid scripted status");
+    let body = if status.is_success() {
+        "true"
+    } else {
+        r#"{"error":"unavailable","message":"scripted"}"#
+    };
+    (
+        status,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        body,
+    )
+        .into_response()
+}
+
+struct RetryMock {
+    base_url: String,
+    state: Arc<RetryMockState>,
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+impl RetryMock {
+    async fn start(script: Vec<u16>) -> Self {
+        let state = Arc::new(RetryMockState {
+            hits: std::sync::atomic::AtomicUsize::new(0),
+            keyed: std::sync::atomic::AtomicUsize::new(0),
+            script,
+        });
+        let app = axum::Router::new()
+            .fallback(retry_mock_answer)
+            .with_state(state.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind retry mock");
+        let addr: SocketAddr = listener.local_addr().expect("retry mock address");
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let handle = tokio::spawn(async move {
+            service_http::serve(listener, app, async {
+                let _ = rx.await;
+            })
+            .await;
+        });
+        // A connect does not send HTTP, so no scripted answer is used up.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while tokio::net::TcpStream::connect(addr).await.is_err() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "retry mock did not start at {addr}"
+            );
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        Self {
+            base_url: format!("http://{addr}"),
+            state,
+            shutdown: Some(tx),
+            handle,
+        }
+    }
+
+    fn hits(&self) -> usize {
+        self.state.hits.load(Ordering::SeqCst)
+    }
+
+    fn keyed(&self) -> usize {
+        self.state.keyed.load(Ordering::SeqCst)
+    }
+
+    async fn shutdown(mut self) {
+        if let Some(tx) = self.shutdown.take() {
+            let _ = tx.send(());
+        }
+        let _ = tokio::time::timeout(Duration::from_secs(6), self.handle).await;
+    }
+}
+
+struct RetryScenario {
+    name: &'static str,
+    operation: &'static str,
+    script: &'static [u16],
+    keyed: bool,
+    expect_ok: bool,
+    hits: usize,
+}
+
+const RETRY_SCENARIOS: [RetryScenario; 5] = [
+    RetryScenario {
+        name: "read",
+        operation: "read",
+        script: &[503, 503],
+        keyed: false,
+        expect_ok: true,
+        hits: 3,
+    },
+    RetryScenario {
+        name: "read_exhausted",
+        operation: "read",
+        script: &[503, 503, 503],
+        keyed: false,
+        expect_ok: false,
+        hits: 3,
+    },
+    RetryScenario {
+        name: "unkeyed_write",
+        operation: "write",
+        script: &[503, 503],
+        keyed: false,
+        expect_ok: false,
+        hits: 1,
+    },
+    RetryScenario {
+        name: "keyed_write",
+        operation: "write",
+        script: &[503, 503],
+        keyed: true,
+        expect_ok: true,
+        hits: 3,
+    },
+    RetryScenario {
+        name: "mutate",
+        operation: "mutate",
+        script: &[503, 503],
+        keyed: true,
+        expect_ok: false,
+        hits: 1,
+    },
+];
+
+const RETRY_TS_SMOKE: &str = r#"
+declare const process: { argv: string[]; exit(code?: number): never };
+import { createLumenClient } from "./client";
+
+async function main() {
+  const baseUrl = process.argv[2];
+  const scenario = process.argv[3];
+  const keyed = scenario === "keyed_write" || scenario === "mutate";
+  const expectOk = scenario === "read" || scenario === "keyed_write";
+  const config: any = { baseUrl, retry: { maxAttempts: 3, delayMs: () => 0 } };
+  if (keyed) {
+    config.headers = { "Idempotency-Key": "k1" };
+  }
+  const client = createLumenClient(config);
+  const call = scenario.startsWith("read")
+    ? () => client.readThing()
+    : scenario.endsWith("write")
+      ? () => client.writeThing()
+      : () => client.mutateThing();
+  let ok = false;
+  try {
+    const value = await call();
+    ok = value === true;
+  } catch (err) {
+    ok = false;
+  }
+  if (ok !== expectOk) {
+    console.error(`scenario ${scenario}: resolved=${ok}, expected ${expectOk}`);
+    process.exit(1);
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_typescript_client_retries_by_retry_class() {
+    require_command("node");
+    require_command("tsc");
+
+    let dir = unique_temp_dir("ts-retry");
+    write_output_for_spec(&dir, Lang::Ts, RETRY_FIXTURE_SPEC);
+    fs::write(dir.join("retry_smoke.ts"), RETRY_TS_SMOKE).expect("write TypeScript retry smoke");
+    let dist = dir.join("dist");
+    let tsc = Command::new("tsc")
+        .current_dir(&dir)
+        .args([
+            "--target",
+            "ES2022",
+            "--module",
+            "commonjs",
+            "--lib",
+            "ES2022,DOM",
+            "--skipLibCheck",
+            "--outDir",
+            dist.to_str().unwrap(),
+            "runtime.ts",
+            "types.ts",
+            "client.ts",
+            "retry_smoke.ts",
+        ])
+        .output()
+        .expect("run tsc for generated TypeScript retry smoke");
+    assert!(
+        tsc.status.success(),
+        "generated TypeScript retry compile failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&tsc.stdout),
+        String::from_utf8_lossy(&tsc.stderr)
+    );
+
+    for scenario in &RETRY_SCENARIOS {
+        let mock = RetryMock::start(scenario.script.to_vec()).await;
+        let node = Command::new("node")
+            .arg(dist.join("retry_smoke.js"))
+            .arg(&mock.base_url)
+            .arg(scenario.name)
+            .output()
+            .expect("run generated TypeScript retry smoke");
+        assert!(
+            node.status.success(),
+            "TypeScript retry scenario {} failed\nstdout:\n{}\nstderr:\n{}",
+            scenario.name,
+            String::from_utf8_lossy(&node.stdout),
+            String::from_utf8_lossy(&node.stderr)
+        );
+        assert_eq!(
+            mock.hits(),
+            scenario.hits,
+            "TypeScript {}: hits",
+            scenario.name
+        );
+        let keyed = if scenario.keyed { scenario.hits } else { 0 };
+        assert_eq!(
+            mock.keyed(),
+            keyed,
+            "TypeScript {}: keyed hits",
+            scenario.name
+        );
+        mock.shutdown().await;
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_python_client_retries_by_retry_class() {
+    let dir = unique_temp_dir("py-retry");
+    let pkg = dir.join("generated_api");
+    write_output_for_spec(&pkg, Lang::Py, RETRY_FIXTURE_SPEC);
+    let py_bool = |value: bool| if value { "True" } else { "False" };
+
+    for scenario in &RETRY_SCENARIOS {
+        let mock = RetryMock::start(scenario.script.to_vec()).await;
+        let method = match scenario.operation {
+            "read" => "read_thing",
+            "write" => "write_thing",
+            _ => "mutate_thing",
+        };
+        let script = format!(
+            r#"
+import sys
+sys.path.insert(0, {dir:?})
+from generated_api import Client
+from generated_api.client import RetryPolicy
+kwargs = {{}}
+if {keyed}:
+    kwargs["default_headers"] = {{"Idempotency-Key": "k1"}}
+client = Client({base:?}, retry=RetryPolicy(max_attempts=3, delay=lambda attempt: 0.0), **kwargs)
+try:
+    value = client.{method}()
+    ok = value is True
+except Exception:
+    ok = False
+if ok != {expect}:
+    raise SystemExit(1)
+"#,
+            dir = dir.display().to_string(),
+            keyed = py_bool(scenario.keyed),
+            base = mock.base_url,
+            method = method,
+            expect = py_bool(scenario.expect_ok),
+        );
+        let output = super::spec_gen_e2e::run_generated_python(
+            &pkg.join(".toolchain"),
+            &["-c", &script],
+            None,
+            &[],
+        )
+        .expect("run generated Python retry smoke");
+        assert!(
+            output.status.success(),
+            "Python retry scenario {} failed\nstdout:\n{}\nstderr:\n{}",
+            scenario.name,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(mock.hits(), scenario.hits, "Python {}: hits", scenario.name);
+        let keyed = if scenario.keyed { scenario.hits } else { 0 };
+        assert_eq!(mock.keyed(), keyed, "Python {}: keyed hits", scenario.name);
+        mock.shutdown().await;
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+const RETRY_RUST_CARGO_TOML: &str = r#"[package]
+name = "generated-lumen-rust-retry-smoke"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+"#;
+
+/// The Rust client has no per-call header, so no keyed write is run here (see issue #533).
+const RETRY_RUST_MAIN: &str = r#"
+mod client;
+mod models;
+
+use std::time::Duration;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let base_url = args[1].clone();
+    let scenario = args[2].as_str();
+    let policy = client::TransportPolicy {
+        retry: Some(client::RetryPolicy { max_attempts: 3, delay: |_| Duration::ZERO }),
+        ..client::TransportPolicy::default()
+    };
+    let client = client::Client::with_policy(base_url, policy);
+    let ok = match scenario {
+        "read" | "read_exhausted" => client.read_thing().is_ok(),
+        "unkeyed_write" => client.write_thing().is_ok(),
+        "mutate" => client.mutate_thing().is_ok(),
+        other => {
+            eprintln!("unknown scenario {other}");
+            std::process::exit(2);
+        }
+    };
+    let expect_ok = scenario == "read";
+    if ok != expect_ok {
+        eprintln!("scenario {scenario}: ok={ok}, expected {expect_ok}");
+        std::process::exit(1);
+    }
+}
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_rust_client_retries_by_retry_class() {
+    require_command("cargo");
+
+    let dir = unique_temp_dir("rs-retry");
+    let src = dir.join("src");
+    write_output_for_spec(&src, Lang::Rust, RETRY_FIXTURE_SPEC);
+    fs::write(dir.join("Cargo.toml"), RETRY_RUST_CARGO_TOML).expect("write Rust retry Cargo.toml");
+    fs::write(src.join("main.rs"), RETRY_RUST_MAIN).expect("write Rust retry main");
+    let build = Command::new("cargo")
+        .arg("build")
+        .arg("--quiet")
+        .current_dir(&dir)
+        .output()
+        .expect("build generated Rust retry smoke");
+    assert!(
+        build.status.success(),
+        "generated Rust retry build failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let binary = dir.join("target/debug/generated-lumen-rust-retry-smoke");
+
+    for scenario in RETRY_SCENARIOS
+        .iter()
+        .filter(|scenario| scenario.name != "keyed_write")
+    {
+        let mock = RetryMock::start(scenario.script.to_vec()).await;
+        let run = Command::new(&binary)
+            .arg(&mock.base_url)
+            .arg(scenario.name)
+            .output()
+            .expect("run generated Rust retry smoke");
+        assert!(
+            run.status.success(),
+            "Rust retry scenario {} failed\nstdout:\n{}\nstderr:\n{}",
+            scenario.name,
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_eq!(mock.hits(), scenario.hits, "Rust {}: hits", scenario.name);
+        mock.shutdown().await;
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
