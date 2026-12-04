@@ -127,3 +127,33 @@ async fn refused_request_changes_nothing() {
     assert_eq!(body["hits"].as_array().map(Vec::len), Some(1));
     assert_eq!(body["total"], 1);
 }
+
+/// Batch items are flattened `SearchRequest`s too: a `filter` on one item is
+/// refused as a per-item error, and the other item still runs (the batch
+/// contract keeps one result per item, in order).
+#[tokio::test]
+async fn batch_item_with_filter_is_refused_per_item() {
+    let server = server();
+    seed(&server).await;
+    let term = json!({ "term": { "field": "group", "value": "same" } });
+    let response = server
+        .post("/collections:search")
+        .json(&json!({
+            "searches": [
+                { "collection": "ties", "query": term, "filter": term },
+                { "collection": "ties", "query": term }
+            ]
+        }))
+        .await;
+    response.assert_status_ok();
+    let body: Value = response.json();
+    let results = body["results"].as_array().expect("results");
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0]["status"], "error");
+    assert_eq!(results[0]["code"], "scoring_filter_with_query");
+    assert_eq!(results[1]["status"], "ok");
+    assert_eq!(
+        results[1]["response"]["hits"].as_array().map(Vec::len),
+        Some(1)
+    );
+}

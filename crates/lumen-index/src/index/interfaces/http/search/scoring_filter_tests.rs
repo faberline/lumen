@@ -1,6 +1,7 @@
 //! Refusal of a request that sets `scoring` or `filter` (slice C of #311).
 //! The pure decision takes `query_present`, so both refusal kinds are proved
-//! here; over HTTP `query` is still required, so only the first is reachable.
+//! here. Both refusal kinds are also reachable over HTTP since `query` became
+//! optional (#494).
 
 use super::scoring_filter_refusal;
 
