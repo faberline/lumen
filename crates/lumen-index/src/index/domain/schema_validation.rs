@@ -218,6 +218,24 @@ mod int64_value_tests {
     }
 
     #[test]
+    fn int64_field_spec_builds_an_index() {
+        let spec = FieldSpec {
+            field_type: FieldType::Int64,
+            analyzer: None,
+            multi: None,
+            dim: None,
+            metric: None,
+            backend: None,
+            quantize: None,
+            precision: None,
+            scale: None,
+            facetable: false,
+        };
+        let fi = FieldIndex::from_spec(&spec).expect("an int64 field builds an index");
+        assert!(matches!(fi, FieldIndex::Int64(_)));
+    }
+
+    #[test]
     fn int64_field_refuses_other_values() {
         let refused = [
             FieldValue::Number(1.5),

@@ -147,6 +147,7 @@ pub(super) fn install_concurrent_prepared_base(
             FieldIndex::Text { idx, .. } => idx.tombstones.extend(newer),
             FieldIndex::Vector { .. } => {}
             FieldIndex::Boolean(_) => {}
+            FieldIndex::Int64(_) => {}
         }
     }
     Ok(())

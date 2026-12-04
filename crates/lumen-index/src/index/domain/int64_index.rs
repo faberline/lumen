@@ -10,7 +10,6 @@ use crate::index::domain::fast_hash::FastHashMap;
 /// An `int64` field: the docs of each exact `i64` value, and the value of each doc.
 /// A doc holds at most one value.
 #[derive(Debug, Default)]
-#[allow(dead_code)] // no caller until the Int64 variant lands (child 2 of #406)
 pub(in crate::index) struct Int64Index {
     pub(in crate::index) values: BTreeMap<i64, RoaringBitmap>,
     pub(in crate::index) forward: FastHashMap<u32, i64>,
@@ -18,10 +17,10 @@ pub(in crate::index) struct Int64Index {
     pub(in crate::index) bytes: u64,
 }
 
-// no caller until the Int64 variant lands (child 2 of #406)
-#[allow(dead_code)]
 impl Int64Index {
     /// Record `value` for `id`. An id that already holds another value moves.
+    // used by the writers in child 3 and the filter in child 4 of #406
+    #[allow(dead_code)]
     pub(in crate::index) fn insert(&mut self, id: u32, value: i64) {
         self.remove(id);
         self.values.entry(value).or_default().insert(id);
@@ -50,11 +49,15 @@ impl Int64Index {
     }
 
     /// The docs whose value is exactly `value`.
+    // used by the writers in child 3 and the filter in child 4 of #406
+    #[allow(dead_code)]
     pub(in crate::index) fn exact(&self, value: i64) -> RoaringBitmap {
         self.values.get(&value).cloned().unwrap_or_default()
     }
 
     /// The docs whose value lies between `low` and `high`.
+    // used by the writers in child 3 and the filter in child 4 of #406
+    #[allow(dead_code)]
     pub(in crate::index) fn range(&self, low: Bound<i64>, high: Bound<i64>) -> RoaringBitmap {
         // BTreeMap::range panics on an inverted or equal-excluded pair of bounds.
         if bounds_are_empty(&low, &high) {
@@ -68,6 +71,8 @@ impl Int64Index {
     }
 
     /// Every `(value, id)` pair in value order. Descending reverses the values, not the ids.
+    // used by the writers in child 3 and the filter in child 4 of #406
+    #[allow(dead_code)]
     pub(in crate::index) fn sorted(&self, descending: bool) -> Vec<(i64, u32)> {
         let mut out = Vec::new();
         let entries: Box<dyn Iterator<Item = (&i64, &RoaringBitmap)>> = if descending {
@@ -92,6 +97,8 @@ impl Int64Index {
 }
 
 /// True when no value can lie between the two bounds.
+// used by the writers in child 3 and the filter in child 4 of #406
+#[allow(dead_code)]
 fn bounds_are_empty(low: &Bound<i64>, high: &Bound<i64>) -> bool {
     match (low, high) {
         (Bound::Unbounded, _) | (_, Bound::Unbounded) => false,
