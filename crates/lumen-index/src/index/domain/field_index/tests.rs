@@ -588,3 +588,57 @@ fn date_spec_is_refused_with_not_indexed_yet() {
         "error should say not indexed yet: {err}"
     );
 }
+
+fn multi_number_spec() -> crate::shared_kernel::types::schema::FieldSpec {
+    crate::shared_kernel::types::schema::FieldSpec {
+        field_type: crate::shared_kernel::types::schema::FieldType::Number,
+        analyzer: None,
+        multi: Some(true),
+        dim: None,
+        metric: None,
+        backend: None,
+        quantize: None,
+        precision: None,
+        scale: None,
+        facetable: false,
+    }
+}
+
+#[test]
+fn multi_number_spec_is_refused_with_not_indexed_yet() {
+    let Err(err) = super::FieldIndex::from_spec(&multi_number_spec()) else {
+        panic!("number with multi: true must be refused until #404");
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.contains("not indexed yet"),
+        "error should say not indexed yet: {msg}"
+    );
+    assert!(msg.contains("multi"), "error should name multi: {msg}");
+}
+
+#[test]
+fn single_number_spec_still_builds() {
+    for multi in [None, Some(false)] {
+        let mut spec = multi_number_spec();
+        spec.multi = multi;
+        let idx = super::FieldIndex::from_spec(&spec)
+            .unwrap_or_else(|e| panic!("number with multi {multi:?} must build: {e}"));
+        assert!(
+            matches!(idx, super::FieldIndex::Number(_)),
+            "multi {multi:?} must be Number"
+        );
+    }
+}
+
+#[test]
+fn collection_new_refuses_multi_number() {
+    let schema = BTreeMap::from([("n".to_string(), multi_number_spec())]);
+    let Err(err) = crate::index::domain::collection::Collection::new(schema) else {
+        panic!("collection with a multi number field must be refused");
+    };
+    assert!(
+        err.to_string().contains("not indexed yet"),
+        "error should say not indexed yet: {err}"
+    );
+}
