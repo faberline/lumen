@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::ingest::domain::change_record_cost::text_representation::{field_cost, FieldCostError};
+use crate::shared_kernel::types::schema::VectorMetric;
 
 fn spec(field_type: FieldType) -> FieldSpec {
     FieldSpec {
@@ -169,4 +170,27 @@ fn empty_list_on_an_unknown_field_still_takes_the_error_path() {
         &ctx,
     ));
     assert_eq!(empty, text);
+}
+
+#[test]
+fn change_record_cost_prices_a_number_list_on_a_vector_field() {
+    let mut ctx = TestContext::default();
+    declare(
+        &mut ctx,
+        "v",
+        FieldSpec {
+            dim: Some(4),
+            metric: Some(VectorMetric::Cosine),
+            ..spec(FieldType::Vector)
+        },
+    );
+    let list = ready(estimate_record_or_retain(
+        &index_entry(vec![index_item("v", FieldValue::NumberList(vec![0.5; 4]))]),
+        &ctx,
+    ));
+    let vector = ready(estimate_record_or_retain(
+        &index_entry(vec![index_item("v", FieldValue::Vector(vec![0.5; 4]))]),
+        &ctx,
+    ));
+    assert_eq!(list, vector);
 }
