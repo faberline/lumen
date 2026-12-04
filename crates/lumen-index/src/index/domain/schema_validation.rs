@@ -155,6 +155,7 @@ pub(in crate::index) fn validate_value(
             Ok(())
         }
         (FieldIndex::Set(_), FieldValue::StringList(_)) => Ok(()),
+        (FieldIndex::Int64(_), v) => int64_value_ok(v, field_name),
         (FieldIndex::Set(_), FieldValue::String(_)) => Err(StorageError::TypeMismatch {
             field: field_name.to_string(),
             expected: FieldType::Set,

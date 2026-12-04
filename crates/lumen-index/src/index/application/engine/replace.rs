@@ -169,6 +169,12 @@ impl Engine {
             (FieldIndex::Number(n), FieldValue::Int64(v)) => {
                 SortableF64::new(*v as f64).is_ok_and(|key| n.number_at(id) == Some(key))
             }
+            (FieldIndex::Int64(i), FieldValue::Int64(v)) => i.value_at(id) == Some(*v),
+            (FieldIndex::Int64(i), FieldValue::Number(x)) => {
+                x.fract() == 0.0
+                    && x.abs() <= 9007199254740992.0
+                    && i.value_at(id) == Some(*x as i64)
+            }
             (FieldIndex::Set(s), FieldValue::StringList(elems)) => {
                 let want: BTreeSet<String> = elems.iter().cloned().collect();
                 s.set_members(id) == Some(want)
