@@ -284,12 +284,9 @@ fn committed_replace_of_an_int64_field_falls_back_to_the_owned_decoder() {
     let bytes = wire(req.clone());
     let mut owner = || Ok(());
     assert!(!engine
-        .try_apply_committed_replace_with_capacity_owner(
-            &bytes,
-            1,
-            &mut owner,
-            |_, _| panic!("the borrowed path must not complete")
-        )
+        .try_apply_committed_replace_with_capacity_owner(&bytes, 1, &mut owner, |_, _| panic!(
+            "the borrowed path must not complete"
+        ))
         .unwrap());
     engine.replace_docs_inner("docs", req, None, None).unwrap();
     let state = engine.state.read().unwrap();

@@ -132,7 +132,10 @@ fn owned_index_keeps_the_exact_boundaries() {
     assert_eq!(n_at(&e, "c"), Some(TWO_POW_53 + 1));
     assert_eq!(n_at(&e, "d"), Some(TWO_POW_53));
     // 2^53 and 2^53 + 1 are different keys.
-    assert_eq!(exact(&e, TWO_POW_53), RoaringBitmap::from_iter([id_of(&e, "d")]));
+    assert_eq!(
+        exact(&e, TWO_POW_53),
+        RoaringBitmap::from_iter([id_of(&e, "d")])
+    );
     assert_eq!(
         exact(&e, TWO_POW_53 + 1),
         RoaringBitmap::from_iter([id_of(&e, "c")])
