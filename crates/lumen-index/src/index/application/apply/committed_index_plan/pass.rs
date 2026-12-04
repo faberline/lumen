@@ -306,9 +306,12 @@ fn borrowed_apply_cost(
         // before attachment.
         (FieldType::Text, FastIndexValue::String(_)) => Ok(0),
         (FieldType::Keyword, FastIndexValue::String(value)) => Ok((value.len() + eid.len()) as u64),
-        (FieldType::Number, FastIndexValue::Number(value)) => SortableF64::for_value(*value)
-            .map(|_| (8 + eid.len()) as u64)
-            .map_err(|e| BusinessError::InvalidNumber(e.to_string())),
+        (FieldType::Number, value) if value.as_number().is_some() => {
+            let number = value.as_number().expect("checked by the guard");
+            SortableF64::for_value(number)
+                .map(|_| (8 + eid.len()) as u64)
+                .map_err(|e| BusinessError::InvalidNumber(e.to_string()))
+        }
         (FieldType::Set, FastIndexValue::StringList(values)) => set_bytes(*values, eid.len()),
         (FieldType::Vector, FastIndexValue::Vector { len, .. }) => {
             let expected = vector_dimension.expect("vector dimension supplied for vector action");
@@ -361,6 +364,7 @@ fn fast_kind(value: &FastIndexValue<'_>) -> &'static str {
         FastIndexValue::Number(_) => "number",
         FastIndexValue::Int64(_) => "int64",
         FastIndexValue::Vector { .. } => "f32[]",
+        FastIndexValue::NumberList { .. } => "f64[]",
         FastIndexValue::StringList(_) => "string[]",
     }
 }

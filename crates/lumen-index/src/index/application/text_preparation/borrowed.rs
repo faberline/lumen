@@ -129,6 +129,7 @@ impl Engine {
                 FastIndexValue::Number(value) => FieldValue::Number(value),
                 FastIndexValue::Int64(value) => FieldValue::Int64(value),
                 FastIndexValue::Vector { .. } => FieldValue::Vector(Vec::new()),
+                FastIndexValue::NumberList { .. } => FieldValue::NumberList(Vec::new()),
                 FastIndexValue::StringList(_) => FieldValue::StringList(Vec::new()),
             };
             items.push(IndexItem {

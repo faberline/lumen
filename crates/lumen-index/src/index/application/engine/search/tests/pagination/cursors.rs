@@ -40,10 +40,12 @@ fn sorted_keyset_cursor_is_v2_and_filtered_walks_match() {
 
     // Filtered (query predicate) + sorted + paged.
     let base = SearchRequest {
-        query: QueryNode::Term(crate::shared_kernel::types::query::TermQuery {
-            field: "email".into(),
-            value: FieldValue::String("even@x.com".into()),
-        }),
+        query: Some(QueryNode::Term(
+            crate::shared_kernel::types::query::TermQuery {
+                field: "email".into(),
+                value: FieldValue::String("even@x.com".into()),
+            },
+        )),
         limit: 4,
         offset: 0,
         cursor: None,
@@ -101,11 +103,13 @@ fn score_keyset_pagination_matches_full_ranking() {
     .unwrap();
 
     let base = SearchRequest {
-        query: QueryNode::Match(crate::shared_kernel::types::query::MatchQuery {
-            field: "bio".into(),
-            text: "rust".into(),
-            op: MatchOp::And,
-        }),
+        query: Some(QueryNode::Match(
+            crate::shared_kernel::types::query::MatchQuery {
+                field: "bio".into(),
+                text: "rust".into(),
+                op: MatchOp::And,
+            },
+        )),
         limit: 6,
         offset: 0,
         cursor: None,
@@ -152,13 +156,15 @@ fn legacy_offset_cursor_still_pages() {
     )
     .unwrap();
     let req = SearchRequest {
-        query: QueryNode::Range(crate::shared_kernel::types::query::RangeQuery {
-            field: "age".into(),
-            gt: None,
-            gte: Some(RangeBound::Number(0.0)),
-            lt: None,
-            lte: None,
-        }),
+        query: Some(QueryNode::Range(
+            crate::shared_kernel::types::query::RangeQuery {
+                field: "age".into(),
+                gt: None,
+                gte: Some(RangeBound::Number(0.0)),
+                lt: None,
+                lte: None,
+            },
+        )),
         limit: 10,
         offset: 0,
         cursor: Some(make_cursor(25)),
@@ -198,13 +204,15 @@ fn deep_pagination_depth_invariance() {
         .unwrap();
     }
     let base = SearchRequest {
-        query: QueryNode::Range(crate::shared_kernel::types::query::RangeQuery {
-            field: "age".into(),
-            gt: None,
-            gte: None,
-            lt: None,
-            lte: None,
-        }),
+        query: Some(QueryNode::Range(
+            crate::shared_kernel::types::query::RangeQuery {
+                field: "age".into(),
+                gt: None,
+                gte: None,
+                lt: None,
+                lte: None,
+            },
+        )),
         limit: 10,
         offset: 0,
         cursor: None,

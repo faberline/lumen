@@ -41,6 +41,8 @@ fn spec(t: FieldType, analyzer: Option<Analyzer>) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -69,7 +71,7 @@ fn search(e: &Engine, req: SearchRequest) -> Vec<(String, f32)> {
 
 fn base(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 1_000_000,
         offset: 0,
         cursor: None,
@@ -229,7 +231,7 @@ fn collapse_early_term_correct() {
     };
     let run = |limit: u32| -> Vec<String> {
         let req = SearchRequest {
-            query: q(),
+            query: Some(q()),
             limit,
             offset: 0,
             cursor: None,
@@ -440,7 +442,7 @@ fn has_child_composes_in_boolean_tree() {
         e.search(
             "parents",
             SearchRequest {
-                query: q,
+                query: Some(q),
                 limit: 1000,
                 offset: 0,
                 cursor: None,

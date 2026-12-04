@@ -77,6 +77,8 @@ async fn search_already_forwarded_ignores_map_version_mismatch_with_or_without_r
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -134,6 +136,8 @@ async fn search_already_forwarded_keyless_mismatch_increments_scatter_metric() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -202,10 +206,10 @@ fn search_req(sort: Option<Vec<crate::shared_kernel::types::query::SortSpec>>) -
         query::{QueryNode, TermQuery},
     };
     SearchRequest {
-        query: QueryNode::Term(TermQuery {
+        query: Some(QueryNode::Term(TermQuery {
             field: "city".into(),
             value: FieldValue::String("taipei".into()),
-        }),
+        })),
         limit: 10,
         offset: 0,
         cursor: None,

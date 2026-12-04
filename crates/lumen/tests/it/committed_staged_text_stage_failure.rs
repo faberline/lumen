@@ -308,6 +308,8 @@ fn text_schema() -> CreateCollectionRequest {
                 metric: None,
                 backend: None,
                 quantize: None,
+                precision: None,
+                scale: None,
                 facetable: false,
             },
         )]),
@@ -391,11 +393,11 @@ fn target_query() -> String {
 
 fn match_request(text: String) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Match(MatchQuery {
+        query: Some(QueryNode::Match(MatchQuery {
             field: FIELD.to_owned(),
             text,
             op: MatchOp::And,
-        }),
+        })),
         limit: 16,
         offset: 0,
         cursor: None,

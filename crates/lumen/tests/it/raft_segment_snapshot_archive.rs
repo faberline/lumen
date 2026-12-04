@@ -79,6 +79,8 @@ fn ordinary_field(field_type: FieldType) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -92,6 +94,8 @@ fn vector_field(backend: VectorBackend) -> FieldSpec {
         metric: Some(VectorMetric::L2),
         backend: Some(backend),
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -109,6 +113,8 @@ fn schema() -> CreateCollectionRequest {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -175,7 +181,7 @@ fn apply(sm: &EngineSm, index: u64, entry: RaftLogEntry) {
 
 fn request(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 10,
         offset: 0,
         cursor: None,

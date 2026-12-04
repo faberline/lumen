@@ -167,6 +167,8 @@ fn field_spec(field_type: FieldType, analyzer: Option<Analyzer>) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -457,7 +459,7 @@ fn frame_payload_bytes(path: &Path, span: FrameSpan) -> u64 {
 
 fn search_request(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 64,
         offset: 0,
         cursor: None,

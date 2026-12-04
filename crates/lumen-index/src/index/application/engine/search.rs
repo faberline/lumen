@@ -50,15 +50,16 @@ fn query_kind(query: &QueryNode) -> &'static str {
 impl Engine {
     pub fn search(&self, collection_id: &str, req: SearchRequest) -> Result<SearchResponse> {
         let start = Instant::now();
+        let query = req.legacy_query()?;
         // DoS guard: reject pathological query trees before evaluation.
-        validate_query(&req.query)?;
+        validate_query(query)?;
         if req.offset != 0 && req.cursor.is_some() {
             return Err(StorageError::InvalidPagination(
                 "offset and cursor cannot be combined".into(),
             )
             .into());
         }
-        let mut hold = StateHoldTrace::begin("search", collection_id, query_kind(&req.query));
+        let mut hold = StateHoldTrace::begin("search", collection_id, query_kind(query));
         let state = self.state.read().map_err(|_| anyhow!("state poisoned"))?;
         hold.acquired();
         let coll = state
@@ -90,7 +91,7 @@ impl Engine {
         // eval_query, then the parents are sorted by their parent fields.
         let sort_needs_materialize = sort_uses_missing
             || (req.sort.as_deref().is_some_and(|s| !s.is_empty())
-                && (query_has_has_child(&req.query) || req.offset != 0));
+                && (query_has_has_child(query) || req.offset != 0));
         // #179: an offset cursor cannot drive a field-sorted (exclude) page.
         // `try_plan` bails for offset != 0, so a non-zero offset would silently
         // fall through to the score-ranked path and IGNORE `sort`. Reject instead
@@ -157,8 +158,8 @@ impl Engine {
             // collapse values until the page is full — never materializing the
             // full matched set (the difference between 37 ms and the floor at
             // 1M). Order is unspecified, like any constant-score filter page.
-            if offset == 0 && !req.track_total.is_exact() && query_is_constant_score(&req.query) {
-                if let Some(iter) = collapse_driver(coll, &req.query) {
+            if offset == 0 && !req.track_total.is_exact() && query_is_constant_score(query) {
+                if let Some(iter) = collapse_driver(coll, query) {
                     let want = limit.max(1);
                     // Collapse values are owned `String` so the source can be the
                     // live `forward` map OR — after a Phase 2f-1 seal-and-drop —
@@ -170,7 +171,7 @@ impl Engine {
                         if order.len() >= want {
                             break;
                         }
-                        if query_predicate(coll, &req.query, doc)? {
+                        if query_predicate(coll, query, doc)? {
                             if let Some(val) = kidx.keyword_at(doc) {
                                 if seen.insert(val.clone(), ()).is_none() {
                                     order.push(val);
@@ -201,12 +202,12 @@ impl Engine {
                 }
             }
 
-            let universe: BTreeSet<u32> = if query_needs_universe(&req.query) {
+            let universe: BTreeSet<u32> = if query_needs_universe(query) {
                 coll.eid_fields.keys().copied().collect()
             } else {
                 BTreeSet::new()
             };
-            let scored = eval_query(coll, collection_id, &req.query, &universe, &state)?;
+            let scored = eval_query(coll, collection_id, query, &universe, &state)?;
             // Group by the collapse value, keeping the max member score. Docs
             // with no value for the collapse field drop out (no group). Owned
             // `String` keys so the value source can be the segment (`keyword_at`)
@@ -296,12 +297,12 @@ impl Engine {
                 coll.cache_search_response(cache_key.clone(), &response);
                 return Ok(response);
             }
-            let universe: BTreeSet<u32> = if query_needs_universe(&req.query) {
+            let universe: BTreeSet<u32> = if query_needs_universe(query) {
                 coll.eid_fields.keys().copied().collect()
             } else {
                 BTreeSet::new()
             };
-            let scored = eval_query(coll, collection_id, &req.query, &universe, &state)?;
+            let scored = eval_query(coll, collection_id, query, &universe, &state)?;
             // Keep only the prefix required to answer the requested native
             // offset page. The worst-first heap retains exactly `offset +
             // limit` tuples; it never grows a compaction buffer above that
@@ -412,12 +413,12 @@ impl Engine {
                 let total: u64;
                 if let Some((after_score, after_eid)) = score_after.as_ref() {
                     // Keyset continuation: rank the strictly-after-cursor subset.
-                    let universe: BTreeSet<u32> = if query_needs_universe(&req.query) {
+                    let universe: BTreeSet<u32> = if query_needs_universe(query) {
                         coll.eid_fields.keys().copied().collect()
                     } else {
                         BTreeSet::new()
                     };
-                    let scored = eval_query(coll, collection_id, &req.query, &universe, &state)?;
+                    let scored = eval_query(coll, collection_id, query, &universe, &state)?;
                     total = scored.len() as u64;
                     ranked = scored
                         .into_iter()
@@ -427,7 +428,7 @@ impl Engine {
                                     && interner.resolve(*id) > after_eid.as_str())
                         })
                         .collect();
-                } else if let QueryNode::Match(m) = &req.query {
+                } else if let QueryNode::Match(m) = query {
                     if let Some((top, exact_total)) =
                         eval_match_topk(coll, m, interner, offset.saturating_add(limit))?
                     {
@@ -435,27 +436,24 @@ impl Engine {
                         ranked = top;
                     } else {
                         let scored =
-                            eval_query(coll, collection_id, &req.query, &BTreeSet::new(), &state)?;
+                            eval_query(coll, collection_id, query, &BTreeSet::new(), &state)?;
                         total = scored.len() as u64;
                         ranked = scored.into_iter().collect();
                     }
-                } else if let Some((top, exact_total)) = eval_predicable_and_topk(
-                    coll,
-                    &req.query,
-                    interner,
-                    offset.saturating_add(limit),
-                )? {
+                } else if let Some((top, exact_total)) =
+                    eval_predicable_and_topk(coll, query, interner, offset.saturating_add(limit))?
+                {
                     total = exact_total;
                     ranked = top;
                 } else {
                     // The full eid set ("universe") is only consumed by the `Not`
                     // branch of eval_query; build it only when the query needs it.
-                    let universe: BTreeSet<u32> = if query_needs_universe(&req.query) {
+                    let universe: BTreeSet<u32> = if query_needs_universe(query) {
                         coll.eid_fields.keys().copied().collect()
                     } else {
                         BTreeSet::new()
                     };
-                    let scored = eval_query(coll, collection_id, &req.query, &universe, &state)?;
+                    let scored = eval_query(coll, collection_id, query, &universe, &state)?;
                     total = scored.len() as u64;
                     ranked = scored.into_iter().collect();
                 }

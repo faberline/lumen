@@ -39,6 +39,8 @@ fn fieldspec(t: FieldType, analyzer: Option<Analyzer>) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -72,7 +74,7 @@ fn search_ids(e: &Engine, req: SearchRequest) -> Vec<(String, f32)> {
 
 fn req(query: QueryNode, sort: Option<Vec<SortSpec>>) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 100_000, // larger than any corpus → page == full match set
         offset: 0,
         cursor: None,

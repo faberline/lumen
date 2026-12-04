@@ -27,11 +27,11 @@ fn duplicate_field_in_one_index_request_is_replacement() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Match(MatchQuery {
+                query: Some(QueryNode::Match(MatchQuery {
                     field: "bio".into(),
                     text: "old".into(),
                     op: MatchOp::Or,
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -48,11 +48,11 @@ fn duplicate_field_in_one_index_request_is_replacement() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Match(MatchQuery {
+                query: Some(QueryNode::Match(MatchQuery {
                     field: "bio".into(),
                     text: "new".into(),
                     op: MatchOp::Or,
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -96,10 +96,10 @@ fn reindex_replaces_field_value() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "email".into(),
                     value: FieldValue::String("old@x.com".into()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -117,10 +117,10 @@ fn reindex_replaces_field_value() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "email".into(),
                     value: FieldValue::String("new@x.com".into()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -177,11 +177,11 @@ fn up_to_total_is_a_lower_bound_exact_total_is_full() {
         e.search(
             "users",
             SearchRequest {
-                query: QueryNode::Match(MatchQuery {
+                query: Some(QueryNode::Match(MatchQuery {
                     field: "bio".into(),
                     text: "token".into(),
                     op: MatchOp::Or,
-                }),
+                })),
                 limit: 5,
                 offset: 0,
                 cursor: None,

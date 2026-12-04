@@ -35,6 +35,8 @@ fn field_spec() -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }

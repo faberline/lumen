@@ -56,6 +56,8 @@ fn schema() -> CreateCollectionRequest {
                 metric: None,
                 backend: None,
                 quantize: None,
+                precision: None,
+                scale: None,
                 facetable: false,
             },
         )]),
@@ -93,10 +95,10 @@ fn keyword_total(engine: &Engine) -> u64 {
         .search(
             COLLECTION,
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: FIELD.to_owned(),
                     value: FieldValue::String(ACKNOWLEDGED_VALUE.to_owned()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,

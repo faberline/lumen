@@ -12,6 +12,7 @@ use crate::index::domain::boolean_index::BooleanIndex;
 use crate::index::domain::fast_hash::FastHashMap;
 use crate::index::domain::field_index::FieldIndex;
 use crate::index::domain::hash_index::HashIndex;
+use crate::index::domain::int64_index::Int64Index;
 use crate::index::domain::keyword_index::KeywordIndex;
 use crate::index::domain::number_index::NumberIndex;
 use crate::index::domain::set_index::SetIndex;
@@ -64,6 +65,10 @@ impl FieldIndex {
         // A boolean field has no segment file yet (persistence is #431).
         if matches!(spec.storage_type(), FieldType::Boolean) {
             return Ok(FieldIndex::Boolean(BooleanIndex::default()));
+        }
+        // An int64 field has no segment file yet (persistence is #407).
+        if matches!(spec.storage_type(), FieldType::Int64) {
+            return Ok(FieldIndex::Int64(Int64Index::default()));
         }
         let path = dir.join(format!("{field_name}.lseg"));
         let reader = std::sync::Arc::new(
@@ -245,7 +250,8 @@ impl FieldIndex {
                     bytes,
                 })
             }
-            FieldType::Int64 => Err(anyhow!("field type `int64` is not indexed yet")),
+            FieldType::Int64 => unreachable!("int64 is handled before the segment opens"),
+            FieldType::Decimal => Err(anyhow!("field type `decimal` is not indexed yet")),
             FieldType::Boolean => unreachable!("boolean is handled before the segment opens"),
             FieldType::Date => Err(anyhow!("field type `date` is not indexed yet")),
             FieldType::Timestamp => Err(anyhow!("field type `timestamp` is not indexed yet")),

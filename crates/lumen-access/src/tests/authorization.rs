@@ -2,7 +2,7 @@ use axum::http::StatusCode;
 use service_auth::Role;
 
 use crate::application::authorization::{AuthContext, AuthErr};
-use crate::domain::identity::{ADMIN_RESOURCE, COLLECTIONS_RESOURCE};
+use crate::domain::identity::{ADMIN_RESOURCE, COLLECTIONS_RESOURCE, RUNTIMES_RESOURCE};
 use crate::tests::{context, Cluster, Reachable};
 
 // ---- authorization --------------------------------------------------
@@ -129,4 +129,82 @@ fn an_unavailable_authorization_renders_with_a_stable_reason() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(code, "authorization_unavailable");
     assert!(message.contains("transport"), "{message}");
+}
+
+// ---- whole-runtime authorization (#486) ----------------------------
+
+#[tokio::test]
+async fn ensure_runtime_is_granted_on_that_runtime_name_only() {
+    let (_, ctx) = context(Cluster::with_ksa("clients", "app").granting(
+        RUNTIMES_RESOURCE,
+        Some("lumen-prod"),
+        "use",
+    ))
+    .await;
+    assert!(ctx.ensure_runtime("lumen-prod").await.is_ok());
+    let err = ctx.ensure_runtime("lumen-other").await.unwrap_err();
+    assert_eq!(err.wire().0, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn ensure_runtime_asks_exactly_the_runtime_attributes() {
+    let (cluster, ctx) = context(Cluster::with_ksa("clients", "app").granting(
+        RUNTIMES_RESOURCE,
+        Some("lumen-prod"),
+        "use",
+    ))
+    .await;
+    assert!(ctx.ensure_runtime("lumen-prod").await.is_ok());
+    let asked = cluster.asked();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].group, "lumen.axiom.dev");
+    assert_eq!(asked[0].namespace, "serving");
+    assert_eq!(asked[0].resource, "lumenruntimes");
+    assert_eq!(asked[0].name.as_deref(), Some("lumen-prod"));
+    assert_eq!(asked[0].verb, "use");
+}
+
+#[tokio::test]
+async fn a_collection_grant_does_not_open_the_runtime() {
+    let (_, ctx) = context(Cluster::with_ksa("clients", "app").granting(
+        COLLECTIONS_RESOURCE,
+        Some("orders"),
+        "get",
+    ))
+    .await;
+    assert!(ctx.ensure_runtime("lumen-prod").await.is_err());
+}
+
+#[tokio::test]
+async fn a_runtime_authorized_context_skips_the_review_for_ensure_and_ensure_admin() {
+    let (cluster, ctx) = context(Cluster::with_ksa("clients", "app")).await;
+    assert!(!ctx.is_runtime_authorized());
+    assert!(ctx.ensure("orders", Role::Read).await.is_err());
+    assert_eq!(cluster.asked().len(), 1);
+
+    let ctx = ctx.into_runtime_authorized();
+    assert!(ctx.is_runtime_authorized());
+    assert!(ctx.ensure("orders", Role::Write).await.is_ok());
+    assert!(ctx.ensure_admin(Role::Admin).await.is_ok());
+    // The two skipped checks asked the apiserver nothing.
+    assert_eq!(cluster.asked().len(), 1);
+}
+
+#[tokio::test]
+async fn a_runtime_authorized_context_still_reviews_ensure_runtime() {
+    let (cluster, ctx) = context(Cluster::with_ksa("clients", "app")).await;
+    let ctx = ctx.into_runtime_authorized();
+    assert!(ctx.ensure_runtime("lumen-prod").await.is_err());
+    assert_eq!(cluster.asked().len(), 1);
+}
+
+#[tokio::test]
+async fn open_context_is_never_runtime_authorized() {
+    let open = AuthContext::Open;
+    assert!(!open.is_runtime_authorized());
+    assert!(matches!(
+        open.clone().into_runtime_authorized(),
+        AuthContext::Open
+    ));
+    assert!(open.ensure_runtime("x").await.is_ok());
 }

@@ -28,6 +28,8 @@ fn two_keyword_schema() -> CreateCollectionRequest {
                 metric: None,
                 backend: None,
                 quantize: None,
+                precision: None,
+                scale: None,
                 facetable: false,
             },
         );
@@ -57,7 +59,7 @@ fn eval_query_and_sums_child_scores_exactly() {
         .search(
             "c",
             SearchRequest {
-                query: QueryNode::And(vec![
+                query: Some(QueryNode::And(vec![
                     QueryNode::Term(TermQuery {
                         field: "tag".into(),
                         value: FieldValue::String("rust".into()),
@@ -66,7 +68,7 @@ fn eval_query_and_sums_child_scores_exactly() {
                         field: "region".into(),
                         value: FieldValue::String("apac".into()),
                     }),
-                ]),
+                ])),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -111,7 +113,7 @@ fn eval_query_or_sums_and_ranks_multi_match_first() {
         .search(
             "c",
             SearchRequest {
-                query: QueryNode::Or(vec![
+                query: Some(QueryNode::Or(vec![
                     QueryNode::Term(TermQuery {
                         field: "tag".into(),
                         value: FieldValue::String("rust".into()),
@@ -120,7 +122,7 @@ fn eval_query_or_sums_and_ranks_multi_match_first() {
                         field: "region".into(),
                         value: FieldValue::String("apac".into()),
                     }),
-                ]),
+                ])),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -160,10 +162,10 @@ fn eval_query_not_excludes_exactly_the_matched_set() {
         .search(
             "c",
             SearchRequest {
-                query: QueryNode::Not(Box::new(QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Not(Box::new(QueryNode::Term(TermQuery {
                     field: "tag".into(),
                     value: FieldValue::String("rust".into()),
-                }))),
+                })))),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -201,7 +203,7 @@ fn validate_query_rejects_pathological_trees_but_allows_normal() {
         e.search(
             "c",
             SearchRequest {
-                query: q,
+                query: Some(q),
                 limit: 10,
                 offset: 0,
                 cursor: None,

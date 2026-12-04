@@ -168,6 +168,11 @@ impl FieldIndex {
                 b.remove(id);
                 before.saturating_sub(b.bytes)
             }
+            FieldIndex::Int64(i) => {
+                let before = i.bytes;
+                i.remove(id);
+                before.saturating_sub(i.bytes)
+            }
         }
     }
 }

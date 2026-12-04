@@ -2029,7 +2029,7 @@
       },
       "FieldSpec": {
         "type": "object",
-        "description": "One field declaration inside a collection schema.\n\nThe `dim` / `metric` / `backend` / `quantize` fields are only\nmeaningful when `field_type == FieldType::Vector`; they are\nrejected by schema validation on any other field type.",
+        "description": "One field declaration inside a collection schema.\n\nThe `dim` / `metric` / `backend` / `quantize` fields are only\nmeaningful when `field_type == FieldType::Vector`; they are\nrejected by schema validation on any other field type. The `precision`\nand `scale` fields are only meaningful for `FieldType::Decimal`.",
         "required": [
           "type"
         ],
@@ -2074,6 +2074,13 @@
             "description": "With `type: \"keyword\"`, the field holds a de-duplicated, unordered set of strings\n(the same storage as `type: \"set\"`). Kept as declared: `normalize` does not rewrite it.",
             "nullable": true
           },
+          "precision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Decimal precision, 1..=38. Required when `type == \"decimal\"`, rejected otherwise.",
+            "nullable": true,
+            "minimum": 0
+          },
           "quantize": {
             "allOf": [
               {
@@ -2081,6 +2088,13 @@
               }
             ],
             "nullable": true
+          },
+          "scale": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Decimal scale, 0..=precision. Required when `type == \"decimal\"`, rejected otherwise.",
+            "nullable": true,
+            "minimum": 0
           },
           "type": {
             "$ref": "#/components/schemas/FieldType"
@@ -2126,6 +2140,7 @@
           "keyword",
           "number",
           "int64",
+          "decimal",
           "set",
           "vector",
           "hash",
@@ -2153,6 +2168,14 @@
           {
             "type": "array",
             "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "A JSON array of numbers, kept as `f64`. A `vector` field turns it into\n`Vector` (f32) with `vector_form`; `multi` number fields keep it."
+          },
+          {
+            "type": "array",
+            "items": {
               "type": "string"
             }
           },
@@ -2166,7 +2189,7 @@
             "description": "A JSON boolean. Only a boolean field accepts it."
           }
         ],
-        "description": "Polymorphic field value. Validated against the declared `FieldType`\nat index time; mismatches return 422.\n\nOn the wire, `Vector` is a plain JSON `[f32]` array — `serde(untagged)`\nresolves the variant by JSON shape (string vs number vs list-of-string\nvs list-of-number). `true`/`false` is a boolean."
+        "description": "Polymorphic field value. Validated against the declared `FieldType`\nat index time; mismatches return 422.\n\nOn the wire, a number array decodes to `NumberList` (kept as `f64`); the\nwrite path turns it into `Vector` (`f32`) for a `vector` field with\n`FieldValue::vector_form`. An empty array stays `Vector`. `true`/`false`\nis a boolean."
       },
       "HammingQuery": {
         "type": "object",
@@ -2941,9 +2964,6 @@
       "SearchRequest": {
         "type": "object",
         "description": "`POST /collections/{id}/search` body.",
-        "required": [
-          "query"
-        ],
         "properties": {
           "collapse": {
             "type": "string",
@@ -2976,7 +2996,11 @@
             "minimum": 0
           },
           "query": {
-            "$ref": "#/components/schemas/QueryNode"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QueryNode"
+              }
+            ]
           },
           "routing_key": {
             "type": "string",

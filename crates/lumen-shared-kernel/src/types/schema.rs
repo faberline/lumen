@@ -27,7 +27,8 @@ pub struct CreateCollectionResponse {
 ///
 /// The `dim` / `metric` / `backend` / `quantize` fields are only
 /// meaningful when `field_type == FieldType::Vector`; they are
-/// rejected by schema validation on any other field type.
+/// rejected by schema validation on any other field type. The `precision`
+/// and `scale` fields are only meaningful for `FieldType::Decimal`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct FieldSpec {
     #[serde(rename = "type")]
@@ -57,6 +58,12 @@ pub struct FieldSpec {
     /// `pq` is reserved for a future product-quantization landing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quantize: Option<VectorQuantize>,
+    /// Decimal precision, 1..=38. Required when `type == "decimal"`, rejected otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precision: Option<u8>,
+    /// Decimal scale, 0..=precision. Required when `type == "decimal"`, rejected otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<u8>,
     /// Whether the field may be used for facets. Default false. Turning it on
     /// for a field that already has documents needs a shadow rebuild.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -80,6 +87,8 @@ pub enum FieldType {
     /// 64-bit signed integer, exact. Its index is not built yet: a schema that
     /// declares an `int64` field is refused at index build (see #299).
     Int64,
+    /// Exact decimal with a fixed precision and scale. Its index is not built yet.
+    Decimal,
     Set,
     Vector,
     /// 64-bit perceptual/structural hash (pHash / dHash / SimHash / b-bit
@@ -114,11 +123,12 @@ pub struct FieldCapabilities {
 }
 
 impl FieldType {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Text,
         Self::Keyword,
         Self::Number,
         Self::Int64,
+        Self::Decimal,
         Self::Set,
         Self::Vector,
         Self::Hash,
@@ -160,6 +170,16 @@ impl FieldType {
                 hamming: false,
             },
             Self::Int64 => FieldCapabilities {
+                bm25: false,
+                exact: true,
+                prefix: false,
+                range: true,
+                sort: true,
+                set_membership: false,
+                vector_search: false,
+                hamming: false,
+            },
+            Self::Decimal => FieldCapabilities {
                 bm25: false,
                 exact: true,
                 prefix: false,

@@ -49,6 +49,8 @@ fn bootstrap_seed_file_restores_snapshot_before_catchup() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -88,10 +90,10 @@ fn bootstrap_seed_file_restores_snapshot_before_catchup() {
         .search(
             "c",
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "tag".into(),
                     value: FieldValue::String("seeded".into()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,

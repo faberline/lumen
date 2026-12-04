@@ -122,7 +122,7 @@ impl stream::scalar_projection::NumberStreamProjection for Selected<'_, '_> {
         self.winning.len() as u32
     }
     fn number_row(&self, row: u32, emit: &mut dyn FnMut(Option<f64>) -> Result<()>) -> Result<()> {
-        let FastIndexValue::Number(value) = self.item(row).value else {
+        let Some(value) = self.item(row).value.as_number() else {
             unreachable!()
         };
         emit(Some(value))
@@ -132,7 +132,7 @@ impl stream::scalar_projection::NumberStreamProjection for Selected<'_, '_> {
         loop {
             let mut next = None;
             for &ordinal in self.winning {
-                let FastIndexValue::Number(value) = self.items[ordinal].value else {
+                let Some(value) = self.items[ordinal].value.as_number() else {
                     unreachable!()
                 };
                 let key = SortableF64::new(value)?.bits();
@@ -152,7 +152,7 @@ impl stream::scalar_projection::NumberStreamProjection for Selected<'_, '_> {
     fn number_posting(&self, key: u64, emit: &mut dyn FnMut(u32) -> Result<()>) -> Result<bool> {
         let mut found = false;
         for (row, &ordinal) in self.winning.iter().enumerate() {
-            let FastIndexValue::Number(value) = self.items[ordinal].value else {
+            let Some(value) = self.items[ordinal].value.as_number() else {
                 unreachable!()
             };
             if SortableF64::new(value)?.bits() == key {

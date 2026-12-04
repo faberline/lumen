@@ -112,11 +112,11 @@ fn snapshot_reshard_batches_emit_bounded_restorable_partials() {
         .search(
             collection_id,
             SearchRequest {
-                query: QueryNode::Match(MatchQuery {
+                query: Some(QueryNode::Match(MatchQuery {
                     field: "body".into(),
                     text: "engineer".into(),
                     op: MatchOp::And,
-                }),
+                })),
                 limit: 100,
                 offset: 0,
                 cursor: None,
@@ -246,11 +246,11 @@ fn snapshot_reshard_batches_splits_oversized_bucket_delta_by_bytes() {
         .search(
             collection_id,
             SearchRequest {
-                query: QueryNode::Match(MatchQuery {
+                query: Some(QueryNode::Match(MatchQuery {
                     field: "body".into(),
                     text: "tok0".into(),
                     op: MatchOp::And,
-                }),
+                })),
                 limit: 1000,
                 offset: 0,
                 cursor: None,
@@ -281,6 +281,8 @@ pub(crate) fn field(field_type: FieldType) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }

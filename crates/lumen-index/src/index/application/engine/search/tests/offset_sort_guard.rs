@@ -23,6 +23,8 @@ fn fieldspec(t: FieldType) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -80,7 +82,7 @@ fn cat_x() -> QueryNode {
 
 fn base() -> SearchRequest {
     SearchRequest {
-        query: cat_x(),
+        query: Some(cat_x()),
         limit: 2,
         offset: 0,
         cursor: None,

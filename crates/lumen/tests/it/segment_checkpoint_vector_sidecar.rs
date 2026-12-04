@@ -142,10 +142,10 @@ fn catalogued_vector_base_path(
 
 fn term_query(field: &str, value: &str) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Term(TermQuery {
+        query: Some(QueryNode::Term(TermQuery {
             field: field.into(),
             value: FieldValue::String(value.into()),
-        }),
+        })),
         limit: 20,
         offset: 0,
         cursor: None,
@@ -307,11 +307,11 @@ async fn checkpoint_persists_vector_field_and_survives_recovery() {
         .search(
             "vecdocs",
             SearchRequest {
-                query: QueryNode::Knn(KnnQuery {
+                query: Some(QueryNode::Knn(KnnQuery {
                     field: "v".into(),
                     vector: vec![0.1, 0.2, 0.3],
                     k: 1,
-                }),
+                })),
                 limit: 1,
                 offset: 0,
                 cursor: None,

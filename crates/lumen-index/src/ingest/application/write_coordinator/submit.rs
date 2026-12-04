@@ -13,6 +13,7 @@ use crate::index::application::admission::record_reservation::{
 };
 use crate::index::application::engine::raft_dispatch::ApplyOutcome;
 use crate::ingest::application::write_coordinator::errors::SubmitStalled;
+use crate::ingest::application::write_coordinator::local_record::off_reactor;
 use crate::ingest::application::write_coordinator::{
     WriteCoordinator, LOCAL_CAPACITY_APPLY_RESERVE, LOCAL_CAPACITY_RELIEF_TIMEOUT, SUBMIT_TIMEOUT,
     SUBMIT_TIMEOUT_SECS,
@@ -167,7 +168,11 @@ impl WriteCoordinator {
     /// request bound. Admitted work retains [`SUBMIT_TIMEOUT`]. A stray sequence
     /// mismatch or apply-loop stall surfaces as a retryable 5xx instead of
     /// retaining a server task without a deadline.
-    pub async fn submit(&self, entry: RaftLogEntry) -> Result<ApplyOutcome> {
+    pub async fn submit(&self, mut entry: RaftLogEntry) -> Result<ApplyOutcome> {
+        // A `NumberList` on a vector field is stored as `Vector` before anything
+        // below sizes or logs the record. It takes the state read lock, so it
+        // runs off the reactor like the admission pricing does.
+        off_reactor(|| self.engine.vectors_before_log(&mut entry));
         // Full local admission is a retryable refusal before this record can
         // consume a WAL sequence. Oversized and context-dependent records
         // preserve the old path until root wires durable preparation.

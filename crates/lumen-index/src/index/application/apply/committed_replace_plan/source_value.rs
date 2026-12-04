@@ -41,17 +41,22 @@ pub(super) fn validate_borrowed(
                 None,
             ))
         }
-        (FieldType::Number, FastIndexValue::Number(value)) => SortableF64::for_value(*value)
-            .map_err(|e| ValidationError::Domain(ReplaceItemError::InvalidNumber(e.to_string())))
-            .and_then(|_| {
-                u64::try_from(eid_len)
-                    .map_err(|_| ValidationError::Preparation("Number id length exceeds u64"))
-            })
-            .and_then(|eid| {
-                eid.checked_add(8)
-                    .ok_or(ValidationError::Preparation("Number byte count overflow"))
-            })
-            .map(|bytes| (bytes, None)),
+        (FieldType::Number, value) if value.as_number().is_some() => {
+            let number = value.as_number().expect("checked by the guard");
+            SortableF64::for_value(number)
+                .map_err(|e| {
+                    ValidationError::Domain(ReplaceItemError::InvalidNumber(e.to_string()))
+                })
+                .and_then(|_| {
+                    u64::try_from(eid_len)
+                        .map_err(|_| ValidationError::Preparation("Number id length exceeds u64"))
+                })
+                .and_then(|eid| {
+                    eid.checked_add(8)
+                        .ok_or(ValidationError::Preparation("Number byte count overflow"))
+                })
+                .map(|bytes| (bytes, None))
+        }
         (FieldType::Set, FastIndexValue::StringList(values)) => {
             Ok((set_bytes(*values, eid_len)?, None))
         }
@@ -124,9 +129,10 @@ pub(super) fn same_source(
             parsed.get(&left).and_then(|p| p.hash).is_some()
                 && parsed.get(&left).and_then(|p| p.hash) == parsed.get(&right).and_then(|p| p.hash)
         }
-        (FieldType::Number, FastIndexValue::Number(a), FastIndexValue::Number(b)) => {
-            SortableF64::new(a).ok() == SortableF64::new(b).ok()
-        }
+        (FieldType::Number, a, b) => match (a.as_number(), b.as_number()) {
+            (Some(a), Some(b)) => SortableF64::new(a).ok() == SortableF64::new(b).ok(),
+            _ => false,
+        },
         (FieldType::Set, FastIndexValue::StringList(a), FastIndexValue::StringList(b)) => {
             same_set(a, b)
         }
@@ -196,6 +202,7 @@ fn fast_kind(value: &FastIndexValue<'_>) -> &'static str {
         FastIndexValue::Number(_) => "number",
         FastIndexValue::Int64(_) => "int64",
         FastIndexValue::Vector { .. } => "f32[]",
+        FastIndexValue::NumberList { .. } => "f64[]",
         FastIndexValue::StringList(_) => "string[]",
     }
 }

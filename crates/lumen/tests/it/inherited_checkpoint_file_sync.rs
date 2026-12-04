@@ -358,6 +358,8 @@ fn keyword_spec() -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -393,10 +395,10 @@ fn exact_ids(engine: &Engine, collection: &str, field: &str, value: &str) -> Vec
         .search(
             collection,
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: field.to_owned(),
                     value: FieldValue::String(value.to_owned()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,

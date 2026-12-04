@@ -222,3 +222,13 @@ fn scanner_reads_int64_and_keeps_small_integers_as_number() {
     ));
     assert!(matches!(items[1].value, FastIndexValue::Number(v) if v == 42.0));
 }
+
+#[test]
+fn as_number_reads_int64_as_f64() {
+    assert_eq!(FastIndexValue::Number(2.5).as_number(), Some(2.5));
+    assert_eq!(
+        FastIndexValue::Int64(9007199254740993).as_number(),
+        Some(9007199254740993_i64 as f64)
+    );
+    assert_eq!(FastIndexValue::String("x").as_number(), None);
+}

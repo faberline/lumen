@@ -126,9 +126,8 @@ fn sparse_high_delta_does_not_hide_middle_live_scalar_overlays() {
     assert_eq!(hash.hash_at(2), Some(2));
 }
 
-#[test]
-fn int64_spec_is_refused_with_not_indexed_yet() {
-    let spec = crate::shared_kernel::types::schema::FieldSpec {
+fn int64_spec() -> crate::shared_kernel::types::schema::FieldSpec {
+    crate::shared_kernel::types::schema::FieldSpec {
         field_type: crate::shared_kernel::types::schema::FieldType::Int64,
         analyzer: None,
         multi: None,
@@ -136,10 +135,134 @@ fn int64_spec_is_refused_with_not_indexed_yet() {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
+        facetable: false,
+    }
+}
+
+#[test]
+fn int64_spec_builds_an_int64_index() {
+    let fi = super::FieldIndex::from_spec(&int64_spec()).expect("an int64 field builds an index");
+    assert!(matches!(fi, super::FieldIndex::Int64(_)));
+    assert_eq!(
+        fi.field_type(),
+        crate::shared_kernel::types::schema::FieldType::Int64
+    );
+    assert_eq!(fi.bytes(), 0);
+}
+
+#[test]
+fn int64_open_from_segment_needs_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let fi = super::FieldIndex::open_from_segment(&int64_spec(), dir.path(), "n", None, false)
+        .expect("an int64 field opens without a segment file");
+    assert!(matches!(fi, super::FieldIndex::Int64(_)));
+}
+
+#[test]
+fn int64_seal_checkpoint_and_snapshot_return_a_typed_error() {
+    let mut fi = super::FieldIndex::from_spec(&int64_spec()).unwrap();
+    if let super::FieldIndex::Int64(i) = &mut fi {
+        i.insert(1, i64::MAX);
+    }
+    let dir = tempfile::tempdir().unwrap();
+
+    let Err(err) = fi.write_segment_borrowed("n", dir.path(), 2, 1, &|_| true) else {
+        panic!("an int64 segment write must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+
+    let Err(err) = fi.seal_to_segment("n", dir.path(), 2, 1, &|_| true) else {
+        panic!("an int64 seal must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+
+    let interner = crate::index::domain::interner::Interner::default();
+    let Err(err) = fi.to_snapshot(&interner, &[1]) else {
+        panic!("an int64 snapshot must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+
+    assert!(
+        !dir.path().join("n.lseg").exists(),
+        "no int64 file format is written"
+    );
+}
+
+/// A collection with an int64 field: its checkpoint, snapshot and seal return the typed
+/// "not supported yet" error, and no int64 file is written.
+#[test]
+fn int64_collection_seal_and_snapshot_return_a_typed_error() {
+    use crate::index::domain::collection::Collection;
+    use crate::shared_kernel::types::schema::FieldType;
+
+    let mut schema = std::collections::BTreeMap::new();
+    schema.insert(
+        "k".to_owned(),
+        crate::shared_kernel::types::schema::FieldSpec {
+            field_type: FieldType::Keyword,
+            ..int64_spec()
+        },
+    );
+    schema.insert("n".to_owned(), int64_spec());
+    let mut collection = Collection::new(schema).expect("a collection with an int64 field");
+    if let Some(super::FieldIndex::Int64(i)) = collection.fields.get_mut("n") {
+        i.insert(1, 7);
+    }
+
+    let Err(err) = collection.to_snapshot() else {
+        panic!("a collection snapshot with an int64 field must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+
+    collection.interner.intern("doc");
+    let Err(err) = collection.checkpoint_value("n", "doc") else {
+        panic!("an int64 checkpoint must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let Err(err) = collection.seal_to_segments(dir.path(), 1) else {
+        panic!("a collection seal with an int64 field must be refused");
+    };
+    assert!(err.to_string().contains("not supported yet"), "{err}");
+    assert!(
+        !dir.path().join("n.lseg").exists(),
+        "no int64 file format is written"
+    );
+}
+
+/// Reads of an int64 index: `holds` per id, and the distinct values held.
+#[test]
+fn int64_holds_and_counts_distinct_values() {
+    let mut fi = super::FieldIndex::from_spec(&int64_spec()).unwrap();
+    if let super::FieldIndex::Int64(i) = &mut fi {
+        i.insert(1, 5);
+        i.insert(2, i64::MIN);
+    }
+    assert!(fi.holds(1));
+    assert!(fi.holds(2));
+    assert!(!fi.holds(3));
+    assert_eq!(fi.unique_terms(), 2);
+}
+
+#[test]
+fn decimal_spec_is_refused_with_not_indexed_yet() {
+    let spec = crate::shared_kernel::types::schema::FieldSpec {
+        field_type: crate::shared_kernel::types::schema::FieldType::Decimal,
+        analyzer: None,
+        multi: None,
+        dim: None,
+        metric: None,
+        backend: None,
+        quantize: None,
+        precision: Some(10),
+        scale: Some(2),
         facetable: false,
     };
     let Err(err) = super::FieldIndex::from_spec(&spec) else {
-        panic!("int64 must be refused until #299");
+        panic!("decimal must be refused until its index slice");
     };
     assert!(
         err.to_string().contains("not indexed yet"),
@@ -161,6 +284,8 @@ fn boolean_schema_is_accepted_by_validate_schema() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -176,6 +301,8 @@ fn boolean_schema_is_accepted_by_validate_schema() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -196,6 +323,8 @@ fn boolean_spec() -> crate::shared_kernel::types::schema::FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -301,6 +430,8 @@ fn scalar_field_types_still_build_as_before() {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let cases = vec![
@@ -376,6 +507,8 @@ fn from_spec_uses_storage_type_for_keyword_multi() {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let idx = FieldIndex::from_spec(&spec).unwrap();
@@ -403,6 +536,8 @@ fn date_schema_is_accepted_by_validate_schema() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -418,6 +553,8 @@ fn date_schema_is_accepted_by_validate_schema() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -439,10 +576,66 @@ fn date_spec_is_refused_with_not_indexed_yet() {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let Err(err) = super::FieldIndex::from_spec(&spec) else {
         panic!("date must be refused until #411");
+    };
+    assert!(
+        err.to_string().contains("not indexed yet"),
+        "error should say not indexed yet: {err}"
+    );
+}
+
+fn multi_number_spec() -> crate::shared_kernel::types::schema::FieldSpec {
+    crate::shared_kernel::types::schema::FieldSpec {
+        field_type: crate::shared_kernel::types::schema::FieldType::Number,
+        analyzer: None,
+        multi: Some(true),
+        dim: None,
+        metric: None,
+        backend: None,
+        quantize: None,
+        precision: None,
+        scale: None,
+        facetable: false,
+    }
+}
+
+#[test]
+fn multi_number_spec_is_refused_with_not_indexed_yet() {
+    let Err(err) = super::FieldIndex::from_spec(&multi_number_spec()) else {
+        panic!("number with multi: true must be refused until #404");
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.contains("not indexed yet"),
+        "error should say not indexed yet: {msg}"
+    );
+    assert!(msg.contains("multi"), "error should name multi: {msg}");
+}
+
+#[test]
+fn single_number_spec_still_builds() {
+    for multi in [None, Some(false)] {
+        let mut spec = multi_number_spec();
+        spec.multi = multi;
+        let idx = super::FieldIndex::from_spec(&spec)
+            .unwrap_or_else(|e| panic!("number with multi {multi:?} must build: {e}"));
+        assert!(
+            matches!(idx, super::FieldIndex::Number(_)),
+            "multi {multi:?} must be Number"
+        );
+    }
+}
+
+#[test]
+fn collection_new_refuses_multi_number() {
+    let schema = BTreeMap::from([("n".to_string(), multi_number_spec())]);
+    let Err(err) = crate::index::domain::collection::Collection::new(schema) else {
+        panic!("collection with a multi number field must be refused");
     };
     assert!(
         err.to_string().contains("not indexed yet"),

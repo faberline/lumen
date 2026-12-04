@@ -78,6 +78,12 @@ pub(super) fn eval_field_doc_union(
                 acc = &b.true_docs | &b.false_docs;
             }
         }
+        FieldIndex::Int64(i) => {
+            // A doc holds one value, so only a `min_count` below 2 can match it.
+            if min_count < 2 {
+                acc = i.forward.keys().copied().collect::<RoaringBitmap>();
+            }
+        }
         FieldIndex::Keyword(k) => {
             if k.segment.is_some() {
                 acc = union_owned(k.live_terms(), min_count);

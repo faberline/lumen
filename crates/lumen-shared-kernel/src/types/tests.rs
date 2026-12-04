@@ -14,6 +14,8 @@ fn fs(t: FieldType) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -72,11 +74,10 @@ fn field_spec_vector_missing_dim_rejected() {
 fn vector_value_round_trip_as_float_array() {
     let v: FieldValue = serde_json::from_str("[0.1, 0.2, 0.3]").unwrap();
     match v {
-        FieldValue::Vector(xs) => {
-            assert_eq!(xs.len(), 3);
-            assert!((xs[0] - 0.1).abs() < 1e-6);
+        FieldValue::NumberList(xs) => {
+            assert_eq!(xs, vec![0.1f64, 0.2, 0.3]);
         }
-        _ => panic!("expected Vector, got {v:?}"),
+        _ => panic!("expected NumberList, got {v:?}"),
     }
 }
 
@@ -191,7 +192,7 @@ fn int64_serializes_as_plain_integer() {
 #[test]
 fn field_value_arrays_decode_as_before() {
     let v: FieldValue = serde_json::from_str("[1,2]").unwrap();
-    assert!(matches!(&v, FieldValue::Vector(x) if x == &[1.0f32, 2.0]));
+    assert!(matches!(&v, FieldValue::NumberList(x) if x == &[1.0f64, 2.0]));
     let v: FieldValue = serde_json::from_str("[]").unwrap();
     assert!(matches!(&v, FieldValue::Vector(x) if x.is_empty()));
     let v: FieldValue = serde_json::from_str(r#"["a"]"#).unwrap();
@@ -207,6 +208,39 @@ fn int64_field_type_parses_and_has_capabilities() {
     );
     assert!(FieldType::ALL.contains(&FieldType::Int64));
     let caps = FieldType::Int64.capabilities();
+    assert!(caps.exact && caps.range && caps.sort);
+    assert!(!caps.bm25);
+    assert!(!caps.prefix);
+    assert!(!caps.set_membership);
+    assert!(!caps.vector_search);
+    assert!(!caps.hamming);
+}
+
+#[test]
+fn decimal_field_spec_round_trips() {
+    let spec: FieldSpec =
+        serde_json::from_str(r#"{"type":"decimal","precision":10,"scale":2}"#).unwrap();
+    assert_eq!(spec.field_type, FieldType::Decimal);
+    assert_eq!(spec.precision, Some(10));
+    assert_eq!(spec.scale, Some(2));
+    assert_eq!(
+        serde_json::to_value(&spec).unwrap(),
+        serde_json::json!({"type":"decimal","precision":10,"scale":2})
+    );
+}
+
+#[test]
+fn precision_and_scale_are_omitted_when_absent() {
+    let spec: FieldSpec = serde_json::from_str(r#"{"type":"keyword"}"#).unwrap();
+    let value = serde_json::to_value(&spec).unwrap();
+    assert!(value.get("precision").is_none(), "{value}");
+    assert!(value.get("scale").is_none(), "{value}");
+}
+
+#[test]
+fn decimal_capabilities() {
+    assert!(FieldType::ALL.contains(&FieldType::Decimal));
+    let caps = FieldType::Decimal.capabilities();
     assert!(caps.exact && caps.range && caps.sort);
     assert!(!caps.bm25);
     assert!(!caps.prefix);
@@ -296,7 +330,7 @@ fn boolean_field_type_parses_and_is_exact_only() {
         FieldType::Boolean
     );
     assert!(FieldType::ALL.contains(&FieldType::Boolean));
-    assert_eq!(FieldType::ALL.len(), 10);
+    assert_eq!(FieldType::ALL.len(), 11);
     assert_eq!(
         FieldType::Boolean.capabilities(),
         FieldCapabilities {
@@ -359,7 +393,7 @@ fn date_field_type_parses_with_exact_range_and_sort() {
         FieldType::Date
     );
     assert!(FieldType::ALL.contains(&FieldType::Date));
-    assert_eq!(FieldType::ALL.len(), 10);
+    assert_eq!(FieldType::ALL.len(), 11);
     assert_eq!(
         FieldType::Date.capabilities(),
         FieldCapabilities {
@@ -541,6 +575,79 @@ fn batch_search_item_requires_a_string_collection() {
 }
 
 #[test]
+#[ignore]
+fn decode_index_body_with_vector_field_timing() {
+    use crate::types::document::IndexRequest;
+    let items: Vec<serde_json::Value> = (0..1000)
+        .map(|n| {
+            let vector: Vec<f64> = (0..128).map(|i| i as f64 * 0.001).collect();
+            serde_json::json!({"external_id": format!("d{n}"), "field": "v", "value": vector})
+        })
+        .collect();
+    let body = serde_json::json!({ "items": items }).to_string();
+    let start = std::time::Instant::now();
+    for _ in 0..200 {
+        let _: IndexRequest = serde_json::from_str(&body).unwrap();
+    }
+    let per_body = start.elapsed().as_secs_f64() * 1000.0 / 200.0;
+    println!("decode_ms_per_body={per_body:.4}");
+}
+
+#[test]
+fn number_list_decodes_as_f64_without_rounding() {
+    let v: FieldValue = serde_json::from_str("[0.1, 2]").unwrap();
+    match &v {
+        FieldValue::NumberList(x) => {
+            assert_eq!(x, &vec![0.1f64, 2.0]);
+            assert_eq!(x[0], 0.1f64);
+            assert_ne!(x[0] as f32 as f64, 0.1f64);
+        }
+        _ => panic!("expected NumberList, got {v:?}"),
+    }
+}
+
+#[test]
+fn number_list_set_ignores_order_and_repeats() {
+    let a: FieldValue = serde_json::from_str("[1, 2, 1]").unwrap();
+    let b: FieldValue = serde_json::from_str("[2, 1]").unwrap();
+    assert_eq!(a.number_list_set(), b.number_list_set());
+    assert_eq!(a.number_list_set(), Some(vec![1.0f64, 2.0]));
+    let s = FieldValue::String("a".to_string());
+    assert_eq!(s.number_list_set(), None);
+}
+
+#[test]
+fn number_list_rejects_string_and_non_finite() {
+    assert!(serde_json::from_str::<FieldValue>(r#"[1, "a"]"#).is_err());
+    assert!(serde_json::from_str::<FieldValue>(r#"["a", 1]"#).is_err());
+    assert!(serde_json::from_str::<FieldValue>("[1e999]").is_err());
+}
+
+#[test]
+fn vector_field_value_keeps_its_f32_form() {
+    let v: FieldValue = serde_json::from_str("[0.5, 0.25, 0.1]").unwrap();
+    match v.vector_form().into_owned() {
+        FieldValue::Vector(x) => assert_eq!(x, vec![0.5f32, 0.25, 0.1f32]),
+        other => panic!("expected Vector, got {other:?}"),
+    }
+    let vec_value = FieldValue::Vector(vec![1.0f32]);
+    assert!(matches!(
+        vec_value.vector_form(),
+        std::borrow::Cow::Borrowed(_)
+    ));
+    let s = FieldValue::String("a".to_string());
+    assert!(matches!(s.vector_form(), std::borrow::Cow::Borrowed(_)));
+}
+
+#[test]
+fn empty_array_stays_vector_and_is_missing() {
+    let v: FieldValue = serde_json::from_str("[]").unwrap();
+    assert!(matches!(&v, FieldValue::Vector(x) if x.is_empty()));
+    assert!(v.is_missing());
+    assert!(FieldValue::NumberList(vec![]).is_missing());
+}
+
+#[test]
 fn timestamp_field_type_parses_with_exact_range_and_sort() {
     use crate::types::schema::FieldType;
     assert_eq!(
@@ -552,9 +659,29 @@ fn timestamp_field_type_parses_with_exact_range_and_sort() {
         "\"timestamp\""
     );
     assert!(FieldType::ALL.contains(&FieldType::Timestamp));
-    assert_eq!(FieldType::ALL.len(), 10);
+    assert_eq!(FieldType::ALL.len(), 11);
     assert_eq!(
         FieldType::Timestamp.capabilities(),
         FieldType::Date.capabilities()
+    );
+}
+
+#[test]
+fn number_multi_is_kept_as_declared() {
+    let spec: FieldSpec = serde_json::from_str(r#"{"type":"number","multi":true}"#).unwrap();
+    assert_eq!(spec.field_type, FieldType::Number);
+    assert_eq!(spec.multi, Some(true));
+    let normalized = spec.clone().normalize();
+    assert_eq!(normalized.multi, Some(true));
+    assert_eq!(normalized.storage_type(), FieldType::Number);
+
+    let alias: FieldSpec = serde_json::from_str(r#"{"type":"float64","multi":true}"#).unwrap();
+    assert_eq!(alias.field_type, FieldType::Number);
+    assert_eq!(alias.multi, Some(true));
+
+    let json = serde_json::to_string(&spec).unwrap();
+    assert!(
+        json.contains(r#""multi":true"#),
+        "serialized spec keeps multi: {json}"
     );
 }

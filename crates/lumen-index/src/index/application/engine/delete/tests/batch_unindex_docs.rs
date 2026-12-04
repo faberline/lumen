@@ -25,6 +25,8 @@ fn batch_unindex_removes_a_known_document() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -71,6 +73,8 @@ fn batch_unindex_clears_lww_and_replace_side_state_before_rewrite() {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );

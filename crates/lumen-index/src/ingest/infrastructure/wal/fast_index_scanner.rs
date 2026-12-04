@@ -236,20 +236,44 @@ pub(crate) enum FastIndexValue<'a> {
     String(&'a str),
     Number(f64),
     Int64(i64),
-    Vector { values: &'a [u8], len: usize },
+    Vector {
+        values: &'a [u8],
+        len: usize,
+    },
+    // No production path reads the bytes yet: a NumberList is not indexed (#652 out of scope).
+    NumberList {
+        #[cfg_attr(not(test), expect(dead_code))]
+        values: &'a [u8],
+        len: usize,
+    },
     StringList(FastStringList<'a>),
 }
 
 impl<'a> FastIndexValue<'a> {
-    /// True for an empty list: `Vector { len: 0, .. }` and a `StringList` of 0 values.
+    /// True for an empty list: `Vector { len: 0, .. }`, `NumberList { len: 0, .. }`
+    /// and a `StringList` of 0 values.
     /// The same rule as `FieldValue::is_missing`.
     pub(crate) fn is_missing(&self) -> bool {
         match self {
-            FastIndexValue::Vector { len, .. } => *len == 0,
+            FastIndexValue::Vector { len, .. } | FastIndexValue::NumberList { len, .. } => {
+                *len == 0
+            }
             FastIndexValue::StringList(list) => list.len() == 0,
             FastIndexValue::String(_) | FastIndexValue::Number(_) | FastIndexValue::Int64(_) => {
                 false
             }
+        }
+    }
+
+    /// The value a `number` field indexes: an `Int64` is read as its f64 value, like the live path.
+    pub(crate) fn as_number(&self) -> Option<f64> {
+        match self {
+            FastIndexValue::Number(v) => Some(*v),
+            FastIndexValue::Int64(v) => Some(*v as f64),
+            FastIndexValue::String(_)
+            | FastIndexValue::Vector { .. }
+            | FastIndexValue::NumberList { .. }
+            | FastIndexValue::StringList(_) => None,
         }
     }
 }

@@ -44,10 +44,10 @@ fn term_hits(engine: &Engine, collection: &str, field: &str, value: &str) -> usi
         .search(
             collection,
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: field.into(),
                     value: FieldValue::String(value.into()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,

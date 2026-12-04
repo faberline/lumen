@@ -150,6 +150,8 @@ fn text_schema() -> CreateCollectionRequest {
                 metric: None,
                 backend: None,
                 quantize: None,
+                precision: None,
+                scale: None,
                 facetable: false,
             },
         )]),
@@ -355,11 +357,11 @@ fn assert_fast_index_magic(path: &Path, frame_start: u64) {
 
 fn search_request(text: String) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Match(MatchQuery {
+        query: Some(QueryNode::Match(MatchQuery {
             field: FIELD.to_owned(),
             text,
             op: MatchOp::And,
-        }),
+        })),
         limit: 16,
         offset: 0,
         cursor: None,

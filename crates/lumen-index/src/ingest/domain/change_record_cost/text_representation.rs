@@ -303,11 +303,17 @@ pub(super) fn field_cost(
     text_representation: TextRepresentation,
     ngram_table: Option<&mut NgramDistinctTable>,
 ) -> Result<FieldCost, FieldCostError> {
+    let vector_form = value.vector_form();
+    let value: &FieldValue = &vector_form;
     match (&spec.storage_type(), value) {
         (FieldType::Keyword, FieldValue::String(value)) => Ok(FieldCost::Keyword {
             value_bytes: value.len(),
         }),
         (FieldType::Number, FieldValue::Number(_)) => Ok(FieldCost::Number),
+        (FieldType::Number, FieldValue::Int64(_)) => Ok(FieldCost::Number),
+        (FieldType::Int64, v) => crate::index::domain::schema_validation::int64_value_ok(v, "")
+            .map(|()| FieldCost::Number)
+            .map_err(|_| FieldCostError::Invalid),
         (FieldType::Set, FieldValue::StringList(values)) => Ok(FieldCost::Set {
             members: values.len(),
             member_bytes: values.iter().try_fold(0usize, |n, value| {

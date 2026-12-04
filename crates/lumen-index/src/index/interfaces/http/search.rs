@@ -142,7 +142,7 @@ pub(crate) async fn search_all(
         &headers,
         &collection_id,
         SearchRequest {
-            query: req.query,
+            query: Some(req.query),
             limit: u32::MAX,
             offset: 0,
             cursor: None,

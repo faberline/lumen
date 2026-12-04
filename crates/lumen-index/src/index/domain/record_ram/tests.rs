@@ -26,6 +26,27 @@ fn staged_numeric_vector_bound_includes_serde_content_and_output_together() {
         "staged decoder bound {bound} omits buffered Content; minimum {unavoidable_peak}"
     );
 }
+
+#[test]
+fn record_ram_counts_a_number_list() {
+    let entry = |value: FieldValue| RaftLogEntry::Index {
+        collection_id: "c".into(),
+        req: IndexRequest {
+            items: vec![IndexItem {
+                external_id: "id".into(),
+                field: "v".into(),
+                value,
+                version: None,
+            }],
+            request_id: None,
+        },
+    };
+    let four = estimate_record_ram(&entry(FieldValue::NumberList(vec![0.5; 4]))).unwrap();
+    let empty = estimate_record_ram(&entry(FieldValue::NumberList(Vec::new()))).unwrap();
+    assert!(four > empty);
+    assert!(four - empty >= 4 * size_of::<f64>());
+}
+
 fn keyword() -> FieldSpec {
     FieldSpec {
         field_type: FieldType::Keyword,
@@ -35,6 +56,8 @@ fn keyword() -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }

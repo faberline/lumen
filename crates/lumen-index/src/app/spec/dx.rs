@@ -49,6 +49,10 @@ fn field_entry(field_type: FieldType) -> Value {
         ),
         FieldType::Number => ("number", "numeric value; numeric range and sort"),
         FieldType::Int64 => ("int64", "64-bit integer, exact; numeric range and sort"),
+        FieldType::Decimal => (
+            "decimal",
+            "exact decimal with precision and scale; numeric range and sort",
+        ),
         FieldType::Boolean => ("boolean", "true or false; exact match only"),
         FieldType::Date => (
             "date",
@@ -106,6 +110,13 @@ fn field_entry(field_type: FieldType) -> Value {
         }
         FieldType::Int64 => {
             object.insert("queries".into(), json!(["term", "range", "sort"]));
+        }
+        FieldType::Decimal => {
+            object.insert("queries".into(), json!(["term", "range", "sort"]));
+            object.insert(
+                "schema".into(),
+                json!({ "type": "decimal", "precision": "1 to 38", "scale": "0 to precision" }),
+            );
         }
         FieldType::Boolean => {
             object.insert("queries".into(), json!(["term"]));

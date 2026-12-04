@@ -25,6 +25,8 @@ fn create_entry(coll: &str) -> RaftLogEntry {
                         metric: None,
                         backend: None,
                         quantize: None,
+                        precision: None,
+                        scale: None,
                         facetable: false,
                     },
                 );
@@ -62,10 +64,10 @@ fn replay_seqs(path: &Path, from: u64) -> Vec<u64> {
 
 fn term_query(field: &str, value: &str) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Term(TermQuery {
+        query: Some(QueryNode::Term(TermQuery {
             field: field.into(),
             value: FieldValue::String(value.into()),
-        }),
+        })),
         limit: 10,
         offset: 0,
         cursor: None,
@@ -80,11 +82,11 @@ fn term_query(field: &str, value: &str) -> SearchRequest {
 
 fn text_match_query(field: &str, text: &str) -> SearchRequest {
     SearchRequest {
-        query: QueryNode::Match(MatchQuery {
+        query: Some(QueryNode::Match(MatchQuery {
             field: field.into(),
             text: text.into(),
             op: MatchOp::And,
-        }),
+        })),
         limit: 10,
         offset: 0,
         cursor: None,

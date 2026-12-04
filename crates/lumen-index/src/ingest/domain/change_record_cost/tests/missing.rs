@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::ingest::domain::change_record_cost::text_representation::{field_cost, FieldCostError};
+use crate::shared_kernel::types::schema::VectorMetric;
 
 fn spec(field_type: FieldType) -> FieldSpec {
     FieldSpec {
@@ -11,6 +12,8 @@ fn spec(field_type: FieldType) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -167,4 +170,34 @@ fn empty_list_on_an_unknown_field_still_takes_the_error_path() {
         &ctx,
     ));
     assert_eq!(empty, text);
+}
+
+#[test]
+fn change_record_cost_prices_a_number_list_on_a_vector_field() {
+    let mut ctx = TestContext::default();
+    declare(
+        &mut ctx,
+        "v",
+        FieldSpec {
+            dim: Some(4),
+            metric: Some(VectorMetric::Cosine),
+            ..spec(FieldType::Vector)
+        },
+    );
+    let list = ready(estimate_record_or_retain(
+        &index_entry(vec![index_item("v", FieldValue::NumberList(vec![0.5; 4]))]),
+        &ctx,
+    ));
+    let vector = ready(estimate_record_or_retain(
+        &index_entry(vec![index_item("v", FieldValue::Vector(vec![0.5; 4]))]),
+        &ctx,
+    ));
+    assert_eq!(list, vector);
+    // Negative control: a NumberList of 3 values is priced, but not like the
+    // 4-value record (the code gives Ready with dim 3, not Retain).
+    let short = ready(estimate_record_or_retain(
+        &index_entry(vec![index_item("v", FieldValue::NumberList(vec![0.5; 3]))]),
+        &ctx,
+    ));
+    assert_ne!(short, list);
 }

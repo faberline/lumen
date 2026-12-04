@@ -18,11 +18,34 @@ pub const MAX_SEARCH_LIMIT: u32 = 1_000;
 /// with HTTP 400 `invalid_pagination`.
 pub const MAX_SEARCH_OFFSET: u64 = 10_000;
 
+/// A `SearchRequest` has no `query`. Display: `query is required`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchRequestError;
+
+impl std::fmt::Display for SearchRequestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("query is required")
+    }
+}
+
+impl std::error::Error for SearchRequestError {}
+
+impl SearchRequest {
+    /// The query of this request, or [`SearchRequestError`] when it has none.
+    pub fn legacy_query(&self) -> Result<&QueryNode, SearchRequestError> {
+        self.query.as_ref().ok_or(SearchRequestError)
+    }
+}
+
 /// `POST /collections/{id}/search` body.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchRequest {
-    pub query: QueryNode,
+    /// Absent only together with absent `scoring` and `filter`; refused with
+    /// 400 `query is required` until match-all lands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub query: Option<QueryNode>,
     /// At most 1000; a larger value is rejected with 400 `invalid_pagination`.
     #[serde(default = "default_limit")]
     pub limit: u32,
@@ -332,6 +355,41 @@ mod tests {
         let obj = value.as_object().expect("object");
         assert!(!obj.contains_key("scoring"));
         assert!(!obj.contains_key("filter"));
+    }
+
+    #[test]
+    fn search_request_without_query_parses() {
+        let req: SearchRequest =
+            serde_json::from_str(r#"{"limit":5}"#).expect("body without query must parse");
+        assert!(req.query.is_none());
+        assert_eq!(req.limit, 5);
+        assert!(matches!(req.legacy_query(), Err(SearchRequestError)));
+        assert_eq!(SearchRequestError.to_string(), "query is required");
+    }
+
+    #[test]
+    fn search_request_with_query_parses_as_before() {
+        let req: SearchRequest =
+            serde_json::from_str(r#"{"query":{"term":{"field":"title","value":"a"}}}"#)
+                .expect("SearchRequest with query must parse");
+        assert!(req.query.is_some());
+        assert!(req.legacy_query().is_ok());
+    }
+
+    #[test]
+    fn search_request_serialization_omits_absent_query() {
+        let absent = SearchRequest {
+            query: None,
+            ..serde_json::from_str(r#"{"limit":5}"#).expect("parse")
+        };
+        let value = serde_json::to_value(&absent).expect("serialize");
+        assert!(!value.as_object().expect("object").contains_key("query"));
+
+        let present: SearchRequest =
+            serde_json::from_str(r#"{"query":{"term":{"field":"title","value":"a"}}}"#)
+                .expect("parse");
+        let value = serde_json::to_value(&present).expect("serialize");
+        assert!(value.as_object().expect("object").contains_key("query"));
     }
 
     #[test]

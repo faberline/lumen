@@ -55,6 +55,8 @@ fn generic_cbor_and_legacy_json_preserve_every_entry_shape_and_defaults() {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let records = vec![
@@ -246,19 +248,19 @@ fn generic_integer_vector_tokens_keep_direct_f32_rounding() {
     let mut cbor = Vec::new();
     ciborium::ser::into_writer(&value, &mut cbor).unwrap();
     for bytes in [serde_json::to_vec(&value).unwrap(), cbor] {
-        for record in [legacy_decode(&bytes).unwrap(), decode(&bytes).unwrap()] {
-            let RaftLogEntry::Index { req, .. } = record.entry else {
-                panic!("expected Index")
-            };
-            let FieldValue::Vector(vector) = &req.items[0].value else {
-                panic!("expected Vector")
-            };
-            assert_eq!(
-                vector[0].to_bits(),
-                0x5f000001,
-                "integer vector token was double-rounded"
-            );
-        }
+        // The shared FieldValue decoder keeps f64 (NumberList); the stored-record decoder is the wire one.
+        let record = decode(&bytes).unwrap();
+        let RaftLogEntry::Index { req, .. } = record.entry else {
+            panic!("expected Index")
+        };
+        let FieldValue::NumberList(vector) = &req.items[0].value else {
+            panic!("expected NumberList")
+        };
+        assert_eq!(
+            (vector[0] as f32).to_bits(),
+            0x5f000001,
+            "integer vector token was double-rounded"
+        );
     }
 }
 

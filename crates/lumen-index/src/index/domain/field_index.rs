@@ -12,6 +12,7 @@ use anyhow::{anyhow, Result};
 use crate::index::domain::boolean_index::BooleanIndex;
 use crate::index::domain::collection::coverage::{FieldAudit, TEXT_UNAUDITABLE};
 use crate::index::domain::hash_index::HashIndex;
+use crate::index::domain::int64_index::Int64Index;
 use crate::index::domain::keyword_index::KeywordIndex;
 use crate::index::domain::number_index::NumberIndex;
 use crate::index::domain::set_index::SetIndex;
@@ -38,6 +39,7 @@ pub(in crate::index) enum FieldIndex {
     },
     Hash(HashIndex),
     Boolean(BooleanIndex),
+    Int64(Int64Index),
 }
 
 impl std::fmt::Debug for FieldIndex {
@@ -58,12 +60,18 @@ impl std::fmt::Debug for FieldIndex {
                 .finish(),
             FieldIndex::Hash(h) => f.debug_tuple("Hash").field(h).finish(),
             FieldIndex::Boolean(b) => f.debug_tuple("Boolean").field(b).finish(),
+            FieldIndex::Int64(i) => f.debug_tuple("Int64").field(i).finish(),
         }
     }
 }
 
 impl FieldIndex {
     pub(in crate::index) fn from_spec(spec: &FieldSpec) -> Result<Self> {
+        if spec.field_type == FieldType::Number && spec.multi == Some(true) {
+            return Err(anyhow!(
+                "field type `number` with `multi: true` is not indexed yet (see #404)"
+            ));
+        }
         Ok(match spec.storage_type() {
             FieldType::Text => FieldIndex::Text {
                 analyzer: spec.analyzer.unwrap_or(Analyzer::WhitespaceLower),
@@ -71,7 +79,8 @@ impl FieldIndex {
             },
             FieldType::Keyword => FieldIndex::Keyword(KeywordIndex::default()),
             FieldType::Number => FieldIndex::Number(NumberIndex::default()),
-            FieldType::Int64 => return Err(anyhow!("field type `int64` is not indexed yet")),
+            FieldType::Int64 => FieldIndex::Int64(Int64Index::default()),
+            FieldType::Decimal => return Err(anyhow!("field type `decimal` is not indexed yet")),
             FieldType::Boolean => FieldIndex::Boolean(BooleanIndex::default()),
             FieldType::Date => return Err(anyhow!("field type `date` is not indexed yet")),
             FieldType::Timestamp => {
@@ -101,6 +110,7 @@ impl FieldIndex {
             FieldIndex::Vector { .. } => FieldType::Vector,
             FieldIndex::Hash(_) => FieldType::Hash,
             FieldIndex::Boolean(_) => FieldType::Boolean,
+            FieldIndex::Int64(_) => FieldType::Int64,
         }
     }
 
@@ -113,6 +123,7 @@ impl FieldIndex {
             FieldIndex::Vector { bytes, .. } => *bytes,
             FieldIndex::Hash(h) => h.bytes,
             FieldIndex::Boolean(b) => b.bytes,
+            FieldIndex::Int64(i) => i.bytes,
         }
     }
 
@@ -127,7 +138,8 @@ impl FieldIndex {
             | FieldIndex::Number(_)
             | FieldIndex::Set(_)
             | FieldIndex::Hash(_)
-            | FieldIndex::Boolean(_) => FieldAudit::PerId,
+            | FieldIndex::Boolean(_)
+            | FieldIndex::Int64(_) => FieldAudit::PerId,
             FieldIndex::Vector { idx, .. } => FieldAudit::WholeIndex(!idx.is_empty()),
         }
     }
@@ -146,6 +158,7 @@ impl FieldIndex {
             FieldIndex::Set(s) => s.live_set_members(id).is_some(),
             FieldIndex::Hash(h) => h.hash_at(id).is_some(),
             FieldIndex::Boolean(b) => b.true_docs.contains(id) || b.false_docs.contains(id),
+            FieldIndex::Int64(i) => i.value_at(id).is_some(),
             FieldIndex::Text { .. } | FieldIndex::Vector { .. } => true,
         }
     }
@@ -193,6 +206,7 @@ impl FieldIndex {
             FieldIndex::Boolean(b) => {
                 u64::from(!b.true_docs.is_empty()) + u64::from(!b.false_docs.is_empty())
             }
+            FieldIndex::Int64(i) => i.values.len() as u64,
         }
     }
 

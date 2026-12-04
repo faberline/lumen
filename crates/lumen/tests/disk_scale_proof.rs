@@ -184,6 +184,8 @@ fn num_spec() -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -196,6 +198,8 @@ fn kw_spec() -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -208,6 +212,8 @@ fn body_spec() -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -220,6 +226,8 @@ fn emb_spec(dim: u32) -> FieldSpec {
         metric: Some(VectorMetric::L2),
         backend: Some(VectorBackend::FlatCpu),
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -392,7 +400,7 @@ fn search_ids(e: &Engine, coll: &str, query: QueryNode, limit: u32) -> Vec<Strin
     e.search(
         coll,
         SearchRequest {
-            query,
+            query: Some(query),
             limit,
             offset: 0,
             cursor: None,

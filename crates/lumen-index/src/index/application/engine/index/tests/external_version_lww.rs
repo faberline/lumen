@@ -23,6 +23,8 @@ fn schema() -> CreateCollectionRequest {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -54,10 +56,10 @@ fn write(e: &Engine, eid: &str, price: f64, version: Option<u64>) {
 /// external_ids whose `price` equals `price`.
 fn matches_price(e: &Engine, price: f64) -> Vec<String> {
     let req = SearchRequest {
-        query: QueryNode::Term(TermQuery {
+        query: Some(QueryNode::Term(TermQuery {
             field: "price".into(),
             value: FieldValue::Number(price),
-        }),
+        })),
         limit: 100,
         offset: 0,
         cursor: None,

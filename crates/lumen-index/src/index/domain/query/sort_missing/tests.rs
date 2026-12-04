@@ -24,6 +24,8 @@ fn fieldspec(t: FieldType) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -75,10 +77,10 @@ fn search(e: &Engine, missing: SortMissing, limit: u32, cursor: Option<String>) 
     e.search(
         "c",
         SearchRequest {
-            query: QueryNode::Term(TermQuery {
+            query: Some(QueryNode::Term(TermQuery {
                 field: "cat".into(),
                 value: FieldValue::String("x".into()),
-            }),
+            })),
             limit,
             offset: 0,
             cursor,
@@ -186,9 +188,9 @@ fn keyword_missing_last_small_page_bypasses_full_tuple_sort() {
         .search(
             "c",
             SearchRequest {
-                query: QueryNode::Exists(ExistsQuery {
+                query: Some(QueryNode::Exists(ExistsQuery {
                     field: "cat".into(),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -269,9 +271,9 @@ fn sealed_keyword_bucket_walk_merges_tombstone_and_live_tail_both_orders() {
         e.search(
             "c",
             SearchRequest {
-                query: QueryNode::Exists(ExistsQuery {
+                query: Some(QueryNode::Exists(ExistsQuery {
                     field: "cat".into(),
-                }),
+                })),
                 limit: 100,
                 offset: 0,
                 cursor: None,
@@ -323,9 +325,9 @@ fn missing_sort_fallback_retains_at_most_offset_plus_limit() {
         .search(
             "c",
             SearchRequest {
-                query: QueryNode::Exists(ExistsQuery {
+                query: Some(QueryNode::Exists(ExistsQuery {
                     field: "cat".into(),
-                }),
+                })),
                 limit: 13,
                 offset: 7,
                 cursor: None,

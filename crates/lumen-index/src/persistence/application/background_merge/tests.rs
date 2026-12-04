@@ -27,6 +27,8 @@ fn capacity_schema() -> CreateCollectionRequest {
                 metric: None,
                 backend: None,
                 quantize: None,
+                precision: None,
+                scale: None,
                 facetable: false,
             },
         );
@@ -84,10 +86,10 @@ fn has_capacity_value(engine: &Engine, value: &str) -> bool {
         .search(
             "u",
             SearchRequest {
-                query: QueryNode::Term(TermQuery {
+                query: Some(QueryNode::Term(TermQuery {
                     field: "a_capacity".into(),
                     value: FieldValue::String(value.into()),
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -117,6 +119,8 @@ fn keyword_schema(fields: &[&str]) -> CreateCollectionRequest {
                 metric: None,
                 backend: None,
                 quantize: None,
+                precision: None,
+                scale: None,
                 facetable: false,
             },
         );

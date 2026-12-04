@@ -7,7 +7,8 @@ use crate::ingest::infrastructure::wal::fast_index_scanner::{
     validate_utf8, ByteRange, FastIndexValue, FastStringList,
 };
 use crate::ingest::infrastructure::wal::{
-    WAL_VALUE_INT64, WAL_VALUE_NUMBER, WAL_VALUE_STRING, WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
+    WAL_VALUE_INT64, WAL_VALUE_NUMBER, WAL_VALUE_NUMBER_LIST, WAL_VALUE_STRING,
+    WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
 };
 
 pub(super) struct Cursor<'a> {
@@ -115,6 +116,13 @@ impl<'a> Cursor<'a> {
                     .ok_or_else(|| anyhow!("WAL fast vector byte length overflow"))?;
                 self.read_exact(bytes)?;
             }
+            WAL_VALUE_NUMBER_LIST => {
+                let len = self.read_u32()? as usize;
+                let bytes = len
+                    .checked_mul(std::mem::size_of::<f64>())
+                    .ok_or_else(|| anyhow!("WAL fast number list byte length overflow"))?;
+                self.read_exact(bytes)?;
+            }
             WAL_VALUE_STRING_LIST => {
                 let count = self.read_u32()? as usize;
                 for _ in 0..count {
@@ -141,6 +149,16 @@ impl<'a> Cursor<'a> {
                     .checked_mul(std::mem::size_of::<f32>())
                     .ok_or_else(|| anyhow!("WAL fast vector byte length overflow"))?;
                 Ok(FastIndexValue::Vector {
+                    values: self.read_exact(bytes)?,
+                    len,
+                })
+            }
+            WAL_VALUE_NUMBER_LIST => {
+                let len = self.read_u32()? as usize;
+                let bytes = len
+                    .checked_mul(std::mem::size_of::<f64>())
+                    .ok_or_else(|| anyhow!("WAL fast number list byte length overflow"))?;
+                Ok(FastIndexValue::NumberList {
                     values: self.read_exact(bytes)?,
                     len,
                 })

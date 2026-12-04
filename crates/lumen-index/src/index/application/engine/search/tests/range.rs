@@ -26,13 +26,13 @@ fn range_query_on_number() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Range(RangeQuery {
+                query: Some(QueryNode::Range(RangeQuery {
                     field: "age".into(),
                     gte: Some(RangeBound::Number(20.0)),
                     lt: Some(RangeBound::Number(50.0)),
                     gt: None,
                     lte: None,
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -87,13 +87,13 @@ fn range_query_on_keyword_byte_lexicographic() {
         e.search(
             "users",
             SearchRequest {
-                query: QueryNode::Range(RangeQuery {
+                query: Some(QueryNode::Range(RangeQuery {
                     field: "email".into(),
                     gt: None,
                     gte: gte.map(|s| RangeBound::Keyword(s.into())),
                     lt: lt.map(|s| RangeBound::Keyword(s.into())),
                     lte: None,
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -146,13 +146,13 @@ fn range_query_bound_type_mismatch_rejected() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Range(RangeQuery {
+                query: Some(QueryNode::Range(RangeQuery {
                     field: "age".into(),
                     gt: None,
                     gte: Some(RangeBound::Keyword("20".into())),
                     lt: None,
                     lte: None,
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -175,13 +175,13 @@ fn range_query_bound_type_mismatch_rejected() {
         .search(
             "users",
             SearchRequest {
-                query: QueryNode::Range(RangeQuery {
+                query: Some(QueryNode::Range(RangeQuery {
                     field: "email".into(),
                     gt: None,
                     gte: Some(RangeBound::Number(1.0)),
                     lt: None,
                     lte: None,
-                }),
+                })),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -220,7 +220,7 @@ fn range_bounds_are_exclusive_vs_inclusive() {
         e.search(
             "users",
             SearchRequest {
-                query: QueryNode::Range(q),
+                query: Some(QueryNode::Range(q)),
                 limit: 50,
                 offset: 0,
                 cursor: None,

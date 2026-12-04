@@ -10,6 +10,7 @@ fn clear_auth_env() {
         std::env::remove_var("LUMEN_AUTH");
         std::env::remove_var("LUMEN_AUTH_NAMESPACE");
         std::env::remove_var("POD_NAMESPACE");
+        std::env::remove_var("LUMEN_RUNTIME_NAME");
     }
 }
 
@@ -144,4 +145,55 @@ fn auth_config_from_env_rejects_unknown_auth_mode() {
     let err = AuthConfig::from_env().unwrap_err();
     assert!(err.to_string().contains("LUMEN_AUTH"));
     clear_auth_env();
+}
+
+// ---- the runtime name (#486) ----------------------------------------
+
+#[test]
+fn auth_config_runtime_comes_from_lumen_runtime_name() {
+    let _g = AUTH_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear_auth_env();
+    unsafe {
+        std::env::set_var("LUMEN_RUNTIME_NAME", "my-runtime");
+    }
+    assert_eq!(AuthConfig::from_env().unwrap().runtime, "my-runtime");
+    clear_auth_env();
+}
+
+#[test]
+fn auth_config_runtime_defaults_to_lumen_when_unset_or_blank() {
+    let _g = AUTH_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    clear_auth_env();
+    assert_eq!(AuthConfig::from_env().unwrap().runtime, "lumen");
+
+    unsafe {
+        std::env::set_var("LUMEN_RUNTIME_NAME", "   ");
+    }
+    assert_eq!(AuthConfig::from_env().unwrap().runtime, "lumen");
+
+    unsafe {
+        std::env::set_var("LUMEN_RUNTIME_NAME", "  my-runtime ");
+    }
+    assert_eq!(AuthConfig::from_env().unwrap().runtime, "my-runtime");
+
+    // The pod name is not the runtime name.
+    clear_auth_env();
+    unsafe {
+        std::env::set_var("POD_NAME", "pod-7");
+    }
+    assert_eq!(AuthConfig::from_env().unwrap().runtime, "lumen");
+    unsafe {
+        std::env::remove_var("POD_NAME");
+    }
+}
+
+#[test]
+fn auth_config_builders_default_the_runtime_and_with_runtime_overrides_it() {
+    assert_eq!(AuthConfig::open().runtime, "lumen");
+    assert_eq!(AuthConfig::required_in("serving").runtime, "lumen");
+    assert_eq!(AuthConfig::in_cluster("serving").runtime, "lumen");
+    assert_eq!(
+        AuthConfig::required_in("serving").with_runtime("x").runtime,
+        "x"
+    );
 }

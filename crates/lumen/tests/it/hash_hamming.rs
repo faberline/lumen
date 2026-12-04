@@ -34,6 +34,8 @@ fn spec(ft: FieldType) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -73,7 +75,7 @@ fn run(e: &Engine, query: QueryNode) -> Vec<(String, f32)> {
     e.search(
         "imgs",
         SearchRequest {
-            query,
+            query: Some(query),
             limit: 100,
             offset: 0,
             cursor: None,

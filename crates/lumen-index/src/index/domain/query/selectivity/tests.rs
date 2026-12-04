@@ -30,6 +30,8 @@ fn fieldspec(t: FieldType, analyzer: Option<Analyzer>) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -118,7 +120,7 @@ fn run(e: &Engine, query: QueryNode) -> BTreeMap<String, u32> {
     e.search(
         "c",
         SearchRequest {
-            query,
+            query: Some(query),
             limit: 100,
             offset: 0,
             cursor: None,

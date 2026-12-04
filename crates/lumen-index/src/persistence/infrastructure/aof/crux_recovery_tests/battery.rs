@@ -9,7 +9,7 @@ use crate::shared_kernel::types::search::SearchRequest;
 
 fn req(query: QueryNode, limit: u32) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit,
         offset: 0,
         cursor: None,

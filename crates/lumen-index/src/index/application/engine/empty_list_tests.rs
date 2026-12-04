@@ -43,6 +43,8 @@ fn schema_of(ty: FieldType) -> CreateCollectionRequest {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -56,6 +58,8 @@ fn schema_of(ty: FieldType) -> CreateCollectionRequest {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );
@@ -88,7 +92,7 @@ fn search_ids(e: &Engine, query: QueryNode) -> Vec<String> {
         .search(
             "c",
             SearchRequest {
-                query,
+                query: Some(query),
                 limit: 10,
                 offset: 0,
                 cursor: None,
@@ -336,6 +340,8 @@ fn validate_value_still_rejects_an_empty_vector_on_a_vector_field() {
             metric: Some(VectorMetric::Cosine),
             backend: Some(VectorBackend::HnswCpu),
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         },
     );

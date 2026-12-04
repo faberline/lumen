@@ -13,6 +13,9 @@ use crate::index::domain::storage_error::StorageError;
 use crate::shared_kernel::types::document::FieldValue;
 use crate::shared_kernel::types::schema::{FieldSpec, FieldType};
 
+#[cfg(test)]
+mod tests;
+
 pub(in crate::index) fn validate_schema(schema: &BTreeMap<String, FieldSpec>) -> Result<()> {
     for (name, spec) in schema {
         if name.is_empty() {
@@ -46,6 +49,30 @@ pub(in crate::index) fn validate_schema(schema: &BTreeMap<String, FieldSpec>) ->
             spec.vector_spec()
                 .map_err(|e| anyhow!("vector field `{name}`: {e}"))?;
         }
+        // `precision` and `scale` belong to `decimal` only; a decimal needs both.
+        if !matches!(spec.field_type, FieldType::Decimal) {
+            if spec.precision.is_some() || spec.scale.is_some() {
+                bail!(
+                    "field `{name}` of type {:?} does not accept decimal spec keys (precision/scale)",
+                    spec.field_type
+                );
+            }
+        } else {
+            let Some(precision) = spec.precision else {
+                bail!("decimal field `{name}` is missing `precision`");
+            };
+            let Some(scale) = spec.scale else {
+                bail!("decimal field `{name}` is missing `scale`");
+            };
+            if !(1..=38).contains(&precision) {
+                bail!("decimal field `{name}`: `precision` must be 1 to 38, got {precision}");
+            }
+            if scale > precision {
+                bail!(
+                    "decimal field `{name}`: `scale` must be 0 to precision ({precision}), got {scale}"
+                );
+            }
+        }
     }
     Ok(())
 }
@@ -56,7 +83,7 @@ pub(in crate::index) fn value_kind(v: &FieldValue) -> &'static str {
         FieldValue::Number(_) => "number",
         FieldValue::Int64(_) => "int64",
         FieldValue::Bool(_) => "boolean",
-        FieldValue::Vector(_) => "f32[]",
+        FieldValue::Vector(_) | FieldValue::NumberList(_) => "f32[]",
         FieldValue::StringList(_) => "string[]",
     }
 }
@@ -77,6 +104,26 @@ pub(in crate::index) fn validate_boolean_value(value: &FieldValue, field_name: &
     }
 }
 
+/// Accepts an `int64` value for an `int64` field: a JSON integer (`Int64`),
+/// or a `Number` that is an integer within ±2^53. `NaN` and infinity are
+/// refused. Any other value is a typed type mismatch.
+pub(crate) fn int64_value_ok(value: &FieldValue, field_name: &str) -> Result<()> {
+    const MAX_EXACT: f64 = 9007199254740992.0;
+    match value {
+        FieldValue::Int64(_) => Ok(()),
+        FieldValue::Number(x) if x.fract() == 0.0 && x.abs() <= MAX_EXACT => Ok(()),
+        other => Err(StorageError::TypeMismatch {
+            field: field_name.to_string(),
+            expected: FieldType::Int64,
+            got: match other {
+                FieldValue::Number(_) => "number (expected an integer within 2^53)",
+                _ => value_kind(other),
+            },
+        }
+        .into()),
+    }
+}
+
 /// Non-mutating type-check mirroring `apply_value`'s match arms in
 /// `src/index/application/apply.rs`, used by
 /// `replace_one_doc` to validate every field of a `docs:replace` item
@@ -89,6 +136,8 @@ pub(in crate::index) fn validate_value(
     value: &FieldValue,
     field_name: &str,
 ) -> Result<()> {
+    let vector_form = value.vector_form();
+    let value: &FieldValue = &vector_form;
     if value.is_missing() && !matches!(fi, FieldIndex::Vector { .. }) {
         return Ok(());
     }
@@ -154,6 +203,75 @@ mod int64_tests {
 }
 
 #[cfg(test)]
+mod int64_value_tests {
+    use super::*;
+    use crate::index::domain::number_index::NumberIndex;
+
+    #[test]
+    fn int64_field_accepts_int64_and_exact_integral_number() {
+        assert!(int64_value_ok(&FieldValue::Int64(5), "n").is_ok());
+        assert!(int64_value_ok(&FieldValue::Int64(i64::MAX), "n").is_ok());
+        assert!(int64_value_ok(&FieldValue::Int64(i64::MIN), "n").is_ok());
+        assert!(int64_value_ok(&FieldValue::Number(5.0), "n").is_ok());
+        assert!(int64_value_ok(&FieldValue::Number(9007199254740992.0), "n").is_ok());
+        assert!(int64_value_ok(&FieldValue::Number(-9007199254740992.0), "n").is_ok());
+    }
+
+    #[test]
+    fn int64_field_spec_builds_an_index() {
+        let spec = FieldSpec {
+            field_type: FieldType::Int64,
+            analyzer: None,
+            multi: None,
+            dim: None,
+            metric: None,
+            backend: None,
+            quantize: None,
+            precision: None,
+            scale: None,
+            facetable: false,
+        };
+        let fi = FieldIndex::from_spec(&spec).expect("an int64 field builds an index");
+        assert!(matches!(fi, FieldIndex::Int64(_)));
+    }
+
+    #[test]
+    fn int64_field_refuses_other_values() {
+        let refused = [
+            FieldValue::Number(1.5),
+            // Negative control: an integral number past 2^53 must fail only on the bound.
+            FieldValue::Number(9007199254740994.0),
+            FieldValue::Number(f64::NAN),
+            FieldValue::Number(f64::INFINITY),
+            FieldValue::String("1".into()),
+            FieldValue::StringList(vec!["1".into()]),
+            FieldValue::Vector(vec![1.0]),
+            FieldValue::Bool(true),
+        ];
+        for value in &refused {
+            let err = int64_value_ok(value, "n").expect_err("value must be refused");
+            assert!(
+                matches!(
+                    err.downcast_ref::<StorageError>(),
+                    Some(StorageError::TypeMismatch {
+                        expected: FieldType::Int64,
+                        ..
+                    })
+                ),
+                "wrong error for {value:?}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn number_field_accepts_int64() {
+        let fi = FieldIndex::Number(NumberIndex::default());
+        assert!(validate_value(&fi, &FieldValue::Int64(7), "count").is_ok());
+        assert!(validate_value(&fi, &FieldValue::Int64(i64::MAX), "count").is_ok());
+    }
+}
+
+#[cfg(test)]
 mod boolean_tests {
     use super::*;
     use crate::index::domain::keyword_index::KeywordIndex;
@@ -168,6 +286,8 @@ mod boolean_tests {
             metric: None,
             backend: None,
             quantize: None,
+            precision: None,
+            scale: None,
             facetable: false,
         }
     }
@@ -232,5 +352,53 @@ mod boolean_tests {
     fn boolean_field_spec_builds_an_index() {
         let fi = FieldIndex::from_spec(&bool_field()).expect("a boolean field builds an index");
         assert!(matches!(fi, FieldIndex::Boolean(_)));
+    }
+}
+
+#[cfg(test)]
+mod number_list_tests {
+    use super::*;
+    use crate::index::domain::number_index::NumberIndex;
+    use crate::shared_kernel::types::schema::VectorMetric;
+
+    fn vector_field() -> FieldIndex {
+        let spec = FieldSpec {
+            field_type: FieldType::Vector,
+            analyzer: None,
+            multi: None,
+            dim: Some(3),
+            metric: Some(VectorMetric::Cosine),
+            backend: None,
+            quantize: None,
+            precision: None,
+            scale: None,
+            facetable: false,
+        };
+        FieldIndex::from_spec(&spec).unwrap()
+    }
+
+    #[test]
+    fn vector_field_accepts_a_number_list() {
+        let fi = vector_field();
+        assert!(validate_value(&fi, &FieldValue::NumberList(vec![0.5, 0.25, 0.125]), "v").is_ok());
+        assert!(validate_value(&fi, &FieldValue::NumberList(vec![0.5, 0.25]), "v").is_err());
+    }
+
+    #[test]
+    fn value_kind_names_a_number_list() {
+        assert_eq!(value_kind(&FieldValue::NumberList(vec![1.0])), "f32[]");
+        assert_eq!(value_kind(&FieldValue::Vector(vec![1.0])), "f32[]");
+        assert_ne!(
+            value_kind(&FieldValue::NumberList(vec![1.0])),
+            value_kind(&FieldValue::Number(1.0))
+        );
+    }
+
+    #[test]
+    fn number_field_refuses_a_number_list_as_f32_array() {
+        let fi = FieldIndex::Number(NumberIndex::default());
+        let err = validate_value(&fi, &FieldValue::NumberList(vec![1.0]), "n")
+            .expect_err("a number list is not a number");
+        assert!(err.to_string().contains("f32[]"), "{err}");
     }
 }

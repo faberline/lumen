@@ -21,6 +21,8 @@ fn schema() -> CreateCollectionRequest {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     };
     let mut fields = BTreeMap::new();
@@ -81,7 +83,7 @@ fn three_key_sort_orders() {
         .search(
             "c",
             SearchRequest {
-                query: all(),
+                query: Some(all()),
                 limit: 100,
                 offset: 0,
                 cursor: None,
@@ -109,7 +111,7 @@ fn over_four_keys_rejected() {
         .search(
             "c",
             SearchRequest {
-                query: all(),
+                query: Some(all()),
                 limit: 10,
                 offset: 0,
                 cursor: None,

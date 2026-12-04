@@ -136,6 +136,7 @@ mod rig_stateful_adapter;
 mod routed_shard_e2e;
 mod search_all_e2e;
 mod search_page_bounds_e2e;
+mod search_query_optional;
 mod search_responsiveness_e2e;
 mod search_scoring_filter_e2e;
 mod segment_backpressure_metric;

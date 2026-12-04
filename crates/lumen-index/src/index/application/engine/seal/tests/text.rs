@@ -25,6 +25,8 @@ fn fieldspec(t: FieldType, analyzer: Option<Analyzer>) -> FieldSpec {
         metric: None,
         backend: None,
         quantize: None,
+        precision: None,
+        scale: None,
         facetable: false,
     }
 }
@@ -43,7 +45,7 @@ fn schema() -> CreateCollectionRequest {
 
 fn req(query: QueryNode) -> SearchRequest {
     SearchRequest {
-        query,
+        query: Some(query),
         limit: 100_000,
         offset: 0,
         cursor: None,
