@@ -193,4 +193,11 @@ fn change_record_cost_prices_a_number_list_on_a_vector_field() {
         &ctx,
     ));
     assert_eq!(list, vector);
+    // Negative control: a NumberList of 3 values is priced, but not like the
+    // 4-value record (the code gives Ready with dim 3, not Retain).
+    let short = ready(estimate_record_or_retain(
+        &index_entry(vec![index_item("v", FieldValue::NumberList(vec![0.5; 3]))]),
+        &ctx,
+    ));
+    assert_ne!(short, list);
 }
