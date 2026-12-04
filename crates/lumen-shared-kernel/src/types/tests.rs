@@ -665,3 +665,23 @@ fn timestamp_field_type_parses_with_exact_range_and_sort() {
         FieldType::Date.capabilities()
     );
 }
+
+#[test]
+fn number_multi_is_kept_as_declared() {
+    let spec: FieldSpec = serde_json::from_str(r#"{"type":"number","multi":true}"#).unwrap();
+    assert_eq!(spec.field_type, FieldType::Number);
+    assert_eq!(spec.multi, Some(true));
+    let normalized = spec.clone().normalize();
+    assert_eq!(normalized.multi, Some(true));
+    assert_eq!(normalized.storage_type(), FieldType::Number);
+
+    let alias: FieldSpec = serde_json::from_str(r#"{"type":"float64","multi":true}"#).unwrap();
+    assert_eq!(alias.field_type, FieldType::Number);
+    assert_eq!(alias.multi, Some(true));
+
+    let json = serde_json::to_string(&spec).unwrap();
+    assert!(
+        json.contains(r#""multi":true"#),
+        "serialized spec keeps multi: {json}"
+    );
+}
