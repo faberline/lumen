@@ -108,6 +108,12 @@ pub(crate) fn decoded_peak_bound(bytes: &[u8]) -> Result<usize> {
                             }
                             list
                         }
+                        // WAL_VALUE_NUMBER_LIST (an f64 list, exact)
+                        7 => {
+                            let bytes = mul(c.u32()? as usize, size_of::<f64>())?;
+                            c.take(bytes)?;
+                            allocation(bytes)?
+                        }
                         _ => bail!("invalid WAL fast field value tag"),
                     },
                 )?;
@@ -200,6 +206,34 @@ mod tests {
         assert_eq!(
             serde_json::to_value(decoded).unwrap(),
             serde_json::to_value(record).unwrap()
+        );
+    }
+
+    #[test]
+    fn wire_cost_prices_a_number_list_record() {
+        let record = |values: Vec<f64>| {
+            WalRecord::new(RaftLogEntry::Index {
+                collection_id: "c".into(),
+                req: IndexRequest {
+                    items: vec![IndexItem {
+                        external_id: "doc".into(),
+                        field: "v".into(),
+                        value: FieldValue::NumberList(values),
+                        version: None,
+                    }],
+                    request_id: Some("request".into()),
+                },
+            })
+        };
+        let full = record(vec![0.5; 4]);
+        let full_bytes = full.encode().unwrap();
+        verify(&full, &full_bytes);
+
+        // Negative control: the list length is priced, so an empty list is cheaper.
+        let empty = record(Vec::new());
+        let empty_bytes = empty.encode().unwrap();
+        assert!(
+            decoded_peak_bound(&full_bytes).unwrap() > decoded_peak_bound(&empty_bytes).unwrap()
         );
     }
 
