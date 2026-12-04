@@ -64,6 +64,11 @@ impl std::fmt::Debug for FieldIndex {
 
 impl FieldIndex {
     pub(in crate::index) fn from_spec(spec: &FieldSpec) -> Result<Self> {
+        if spec.field_type == FieldType::Number && spec.multi == Some(true) {
+            return Err(anyhow!(
+                "field type `number` with `multi: true` is not indexed yet (see #404)"
+            ));
+        }
         Ok(match spec.storage_type() {
             FieldType::Text => FieldIndex::Text {
                 analyzer: spec.analyzer.unwrap_or(Analyzer::WhitespaceLower),

@@ -92,3 +92,23 @@ fn precision_on_a_keyword_field_is_refused() {
         "{err}"
     );
 }
+
+#[test]
+fn multi_number_schema_is_accepted_by_validate_schema() {
+    let spec = FieldSpec {
+        field_type: FieldType::Number,
+        analyzer: None,
+        multi: Some(true),
+        dim: None,
+        metric: None,
+        backend: None,
+        quantize: None,
+        precision: None,
+        scale: None,
+        facetable: false,
+    };
+    assert!(
+        validate_schema(&schema_with(spec)).is_ok(),
+        "number with multi: true must be accepted by the schema"
+    );
+}
