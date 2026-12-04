@@ -62,6 +62,9 @@ impl Engine {
                     req.field
                 );
             }
+            FieldIndex::Int64(_) => {
+                bail!("duplicates is not supported on int64 field `{}`", req.field);
+            }
             FieldIndex::Keyword(k) => {
                 // Phase 2h-1 FIX: a SEALED Keyword field dropped its in-RAM
                 // `terms` driver, so iterating it directly would miss every

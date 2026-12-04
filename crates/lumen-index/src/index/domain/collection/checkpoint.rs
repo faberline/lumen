@@ -85,6 +85,9 @@ impl Collection {
             FieldIndex::Boolean(_) => {
                 anyhow::bail!("boolean field persistence is not supported yet (#431)")
             }
+            FieldIndex::Int64(_) => {
+                anyhow::bail!("int64 field persistence is not supported yet (#407)")
+            }
             FieldIndex::Text { idx, .. } => {
                 if let Some(row) = idx.staged_rows.get(&id) {
                     return Ok(Some(CheckpointValue::StagedText(row.clone())));

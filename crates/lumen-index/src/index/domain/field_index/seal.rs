@@ -115,6 +115,9 @@ impl FieldIndex {
             FieldIndex::Boolean(_) => {
                 bail!("boolean field persistence is not supported yet (#431)")
             }
+            FieldIndex::Int64(_) => {
+                bail!("int64 field persistence is not supported yet (#407)")
+            }
         }
     }
 
@@ -335,6 +338,9 @@ impl FieldIndex {
             }
             FieldIndex::Boolean(_) => {
                 bail!("boolean field persistence is not supported yet (#431)")
+            }
+            FieldIndex::Int64(_) => {
+                bail!("int64 field persistence is not supported yet (#407)")
             }
             FieldIndex::Vector { idx, bytes, .. } => {
                 // Every backend seals its corpus into the SAME columnar
