@@ -148,6 +148,7 @@ pub(super) fn install_concurrent_prepared_base(
             FieldIndex::Vector { .. } => {}
             FieldIndex::Boolean(_) => {}
             FieldIndex::Int64(_) => {}
+            FieldIndex::Decimal { .. } => {}
         }
     }
     Ok(())
