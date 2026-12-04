@@ -11,6 +11,7 @@ use anyhow::{anyhow, Result};
 
 use crate::index::domain::boolean_index::BooleanIndex;
 use crate::index::domain::collection::coverage::{FieldAudit, TEXT_UNAUDITABLE};
+use crate::index::domain::decimal_index::DecimalIndex;
 use crate::index::domain::hash_index::HashIndex;
 use crate::index::domain::keyword_index::KeywordIndex;
 use crate::index::domain::number_index::NumberIndex;
@@ -38,6 +39,11 @@ pub(in crate::index) enum FieldIndex {
     },
     Hash(HashIndex),
     Boolean(BooleanIndex),
+    Decimal {
+        index: DecimalIndex,
+        precision: u8,
+        scale: u8,
+    },
 }
 
 impl std::fmt::Debug for FieldIndex {
@@ -58,6 +64,16 @@ impl std::fmt::Debug for FieldIndex {
                 .finish(),
             FieldIndex::Hash(h) => f.debug_tuple("Hash").field(h).finish(),
             FieldIndex::Boolean(b) => f.debug_tuple("Boolean").field(b).finish(),
+            FieldIndex::Decimal {
+                index,
+                precision,
+                scale,
+            } => f
+                .debug_struct("Decimal")
+                .field("index", index)
+                .field("precision", precision)
+                .field("scale", scale)
+                .finish(),
         }
     }
 }
@@ -77,7 +93,15 @@ impl FieldIndex {
             FieldType::Keyword => FieldIndex::Keyword(KeywordIndex::default()),
             FieldType::Number => FieldIndex::Number(NumberIndex::default()),
             FieldType::Int64 => return Err(anyhow!("field type `int64` is not indexed yet")),
-            FieldType::Decimal => return Err(anyhow!("field type `decimal` is not indexed yet")),
+            FieldType::Decimal => FieldIndex::Decimal {
+                index: DecimalIndex::default(),
+                precision: spec
+                    .precision
+                    .ok_or_else(|| anyhow!("decimal field is missing `precision`"))?,
+                scale: spec
+                    .scale
+                    .ok_or_else(|| anyhow!("decimal field is missing `scale`"))?,
+            },
             FieldType::Boolean => FieldIndex::Boolean(BooleanIndex::default()),
             FieldType::Date => return Err(anyhow!("field type `date` is not indexed yet")),
             FieldType::Timestamp => {
@@ -107,6 +131,7 @@ impl FieldIndex {
             FieldIndex::Vector { .. } => FieldType::Vector,
             FieldIndex::Hash(_) => FieldType::Hash,
             FieldIndex::Boolean(_) => FieldType::Boolean,
+            FieldIndex::Decimal { .. } => FieldType::Decimal,
         }
     }
 
@@ -119,6 +144,7 @@ impl FieldIndex {
             FieldIndex::Vector { bytes, .. } => *bytes,
             FieldIndex::Hash(h) => h.bytes,
             FieldIndex::Boolean(b) => b.bytes,
+            FieldIndex::Decimal { index, .. } => index.bytes,
         }
     }
 
@@ -133,7 +159,8 @@ impl FieldIndex {
             | FieldIndex::Number(_)
             | FieldIndex::Set(_)
             | FieldIndex::Hash(_)
-            | FieldIndex::Boolean(_) => FieldAudit::PerId,
+            | FieldIndex::Boolean(_)
+            | FieldIndex::Decimal { .. } => FieldAudit::PerId,
             FieldIndex::Vector { idx, .. } => FieldAudit::WholeIndex(!idx.is_empty()),
         }
     }
@@ -152,6 +179,7 @@ impl FieldIndex {
             FieldIndex::Set(s) => s.live_set_members(id).is_some(),
             FieldIndex::Hash(h) => h.hash_at(id).is_some(),
             FieldIndex::Boolean(b) => b.true_docs.contains(id) || b.false_docs.contains(id),
+            FieldIndex::Decimal { index, .. } => index.forward.contains_key(&id),
             FieldIndex::Text { .. } | FieldIndex::Vector { .. } => true,
         }
     }
@@ -199,6 +227,7 @@ impl FieldIndex {
             FieldIndex::Boolean(b) => {
                 u64::from(!b.true_docs.is_empty()) + u64::from(!b.false_docs.is_empty())
             }
+            FieldIndex::Decimal { index, .. } => index.values.len() as u64,
         }
     }
 

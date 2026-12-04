@@ -168,6 +168,11 @@ impl FieldIndex {
                 b.remove(id);
                 before.saturating_sub(b.bytes)
             }
+            FieldIndex::Decimal { index, .. } => {
+                let before = index.bytes;
+                index.remove(id);
+                before.saturating_sub(index.bytes)
+            }
         }
     }
 }

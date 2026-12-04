@@ -182,6 +182,7 @@ impl Engine {
                     reader.vector_at(row as u32, spec.dim as usize).is_some()
                 }
                 FieldIndex::Boolean(_) => false,
+                FieldIndex::Decimal { .. } => false,
             };
             let id = coll.interner.id(eid).expect("interned delta ID");
             if present {

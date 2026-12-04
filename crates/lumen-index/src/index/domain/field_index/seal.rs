@@ -115,6 +115,9 @@ impl FieldIndex {
             FieldIndex::Boolean(_) => {
                 bail!("boolean field persistence is not supported yet (#431)")
             }
+            FieldIndex::Decimal { .. } => {
+                bail!("decimal field persistence is not indexed yet (next child of #436)")
+            }
         }
     }
 
@@ -335,6 +338,9 @@ impl FieldIndex {
             }
             FieldIndex::Boolean(_) => {
                 bail!("boolean field persistence is not supported yet (#431)")
+            }
+            FieldIndex::Decimal { .. } => {
+                bail!("decimal field persistence is not indexed yet (next child of #436)")
             }
             FieldIndex::Vector { idx, bytes, .. } => {
                 // Every backend seals its corpus into the SAME columnar

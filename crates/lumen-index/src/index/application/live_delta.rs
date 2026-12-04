@@ -31,7 +31,7 @@ pub(super) fn attach_delta_reader(
         FieldIndex::Set(index) => attach(&mut index.segment),
         FieldIndex::Hash(index) => attach(&mut index.segment),
         FieldIndex::Text { idx, .. } => attach(&mut idx.segment),
-        FieldIndex::Vector { .. } | FieldIndex::Boolean(_) => Ok(()),
+        FieldIndex::Vector { .. } | FieldIndex::Boolean(_) | FieldIndex::Decimal { .. } => Ok(()),
     }
 }
 
@@ -45,7 +45,7 @@ pub(super) fn live_delta_readers(
         FieldIndex::Hash(index) => &index.segment,
         FieldIndex::Text { idx, .. } => &idx.segment,
         FieldIndex::Vector { idx, .. } => return idx.checkpoint_delta_readers(),
-        FieldIndex::Boolean(_) => return Vec::new(),
+        FieldIndex::Boolean(_) | FieldIndex::Decimal { .. } => return Vec::new(),
     };
     segment
         .as_ref()
@@ -63,7 +63,7 @@ pub(super) fn live_base_reader(
         FieldIndex::Hash(index) => &index.segment,
         FieldIndex::Text { idx, .. } => &idx.segment,
         FieldIndex::Vector { idx, .. } => return idx.checkpoint_base_reader(),
-        FieldIndex::Boolean(_) => return None,
+        FieldIndex::Boolean(_) | FieldIndex::Decimal { .. } => return None,
     };
     segment
         .as_ref()
@@ -102,7 +102,9 @@ pub(super) fn replace_live_checkpoint_deltas(
         FieldIndex::Set(index) => &mut index.segment,
         FieldIndex::Hash(index) => &mut index.segment,
         FieldIndex::Text { idx, .. } => &mut idx.segment,
-        FieldIndex::Vector { .. } | FieldIndex::Boolean(_) => unreachable!(),
+        FieldIndex::Vector { .. } | FieldIndex::Boolean(_) | FieldIndex::Decimal { .. } => {
+            unreachable!()
+        }
     };
     let old = segment
         .as_ref()
@@ -190,6 +192,9 @@ pub(super) fn retire_live_delta_overlay(index: &mut FieldIndex, id: u32) {
         }
         FieldIndex::Vector { .. } => {}
         FieldIndex::Boolean(index) => {
+            index.remove(id);
+        }
+        FieldIndex::Decimal { index, .. } => {
             index.remove(id);
         }
     }

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{anyhow, bail, Result};
 
+use crate::index::domain::decimal::parse_decimal_value;
 use crate::index::domain::field_index::FieldIndex;
 use crate::index::domain::hash_index::parse_hash;
 use crate::index::domain::sortable_f64::SortableF64;
@@ -172,6 +173,15 @@ pub(in crate::index) fn validate_value(
         }
         (FieldIndex::Hash(_), FieldValue::String(s)) => {
             parse_hash(s)?;
+            Ok(())
+        }
+        (
+            FieldIndex::Decimal {
+                precision, scale, ..
+            },
+            v,
+        ) => {
+            parse_decimal_value(v, *precision, *scale)?;
             Ok(())
         }
         (fi, v) => Err(StorageError::TypeMismatch {
@@ -382,5 +392,71 @@ mod number_list_tests {
         let err = validate_value(&fi, &FieldValue::NumberList(vec![1.0]), "n")
             .expect_err("a number list is not a number");
         assert!(err.to_string().contains("f32[]"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod decimal_value_tests {
+    use super::*;
+    use crate::index::domain::decimal::DecimalError;
+
+    fn decimal_index() -> FieldIndex {
+        let spec = FieldSpec {
+            field_type: FieldType::Decimal,
+            analyzer: None,
+            multi: None,
+            dim: None,
+            metric: None,
+            backend: None,
+            quantize: None,
+            precision: Some(10),
+            scale: Some(2),
+            facetable: false,
+        };
+        FieldIndex::from_spec(&spec).expect("a decimal(10,2) field builds an index")
+    }
+
+    #[test]
+    fn decimal_field_accepts_a_canonical_string_within_precision_and_scale() {
+        let fi = decimal_index();
+        for text in ["12.34", "-0.5", "99999999.99", "0"] {
+            assert!(
+                validate_value(&fi, &FieldValue::String(text.into()), "price").is_ok(),
+                "{text} must be accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn decimal_field_refuses_a_number_an_integer_and_over_precision() {
+        let fi = decimal_index();
+
+        let err = validate_value(&fi, &FieldValue::Number(1.5), "price")
+            .expect_err("a number is not a decimal string");
+        assert!(matches!(
+            err.downcast_ref::<DecimalError>(),
+            Some(DecimalError::NotAString("number"))
+        ));
+
+        let err = validate_value(&fi, &FieldValue::Int64(7), "price")
+            .expect_err("an integer is not a decimal string");
+        assert!(matches!(
+            err.downcast_ref::<DecimalError>(),
+            Some(DecimalError::NotAString("integer"))
+        ));
+
+        let err = validate_value(&fi, &FieldValue::String("123456789.12".into()), "price")
+            .expect_err("11 digits overflow precision 10");
+        assert!(matches!(
+            err.downcast_ref::<DecimalError>(),
+            Some(DecimalError::PrecisionOverflow { .. })
+        ));
+
+        let err = validate_value(&fi, &FieldValue::String("1.234".into()), "price")
+            .expect_err("3 fraction digits overflow scale 2");
+        assert!(matches!(
+            err.downcast_ref::<DecimalError>(),
+            Some(DecimalError::TooManyFractionDigits { .. })
+        ));
     }
 }

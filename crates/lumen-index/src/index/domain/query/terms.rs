@@ -78,6 +78,12 @@ pub(super) fn eval_field_doc_union(
                 acc = &b.true_docs | &b.false_docs;
             }
         }
+        FieldIndex::Decimal { index, .. } => {
+            // A doc holds one value, as for a boolean field.
+            if min_count < 2 {
+                acc = index.forward.keys().copied().collect::<RoaringBitmap>();
+            }
+        }
         FieldIndex::Keyword(k) => {
             if k.segment.is_some() {
                 acc = union_owned(k.live_terms(), min_count);

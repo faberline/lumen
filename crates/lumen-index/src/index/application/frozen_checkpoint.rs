@@ -92,6 +92,9 @@ impl FrozenField {
             FieldIndex::Boolean(_) => {
                 anyhow::bail!("boolean field persistence is not supported yet (#431)")
             }
+            FieldIndex::Decimal { .. } => {
+                anyhow::bail!("decimal field persistence is not indexed yet (next child of #436)")
+            }
             FieldIndex::Text { analyzer, idx } => FieldIndex::Text {
                 analyzer: *analyzer,
                 idx: TextIndex {
