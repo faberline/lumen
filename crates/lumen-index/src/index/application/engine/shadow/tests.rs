@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::index::application::engine::tests::{index_kw, kw_only_schema};
+use crate::index::application::engine::tests::{index_kw, item, kw_only_schema};
+use crate::index::domain::field_index::FieldIndex;
 use crate::index::domain::storage_error::StorageError;
 use crate::shared_kernel::types::document::{
-    BatchUnindexDocsRequest, FieldValue, ReplaceDocItem, ReplaceDocsRequest,
+    BatchUnindexDocsRequest, FieldValue, IndexRequest, ReplaceDocItem, ReplaceDocsRequest,
 };
 use crate::shared_kernel::types::schema::FieldSpec;
 
@@ -87,6 +88,57 @@ fn end_shadow_returns_true_once_then_false() {
     assert!(!Engine::new().end_shadow("users"));
 }
 
+/// Runs the write calls of the comparison on `e` and returns each result as text.
+/// Every call is made in the same order for both engines.
+fn run_writes(e: &Engine) -> Vec<String> {
+    let mut results = Vec::new();
+    let indexed = e
+        .index(
+            "users",
+            IndexRequest {
+                items: vec![item("u4", "email", FieldValue::String("u4@x.com".into()))],
+                request_id: None,
+            },
+        )
+        .unwrap();
+    results.push(format!("{indexed:?}"));
+    e.delete("users", "u1", None).unwrap();
+    results.push("delete: ok".to_string());
+    e.unindex_docs(
+        "users",
+        BatchUnindexDocsRequest {
+            external_ids: vec!["u2".to_string()],
+        },
+    )
+    .unwrap();
+    results.push("unindex_docs: ok".to_string());
+    let replaced = e
+        .replace_docs(
+            "users",
+            ReplaceDocsRequest {
+                docs: vec![ReplaceDocItem {
+                    external_id: "u3".to_string(),
+                    version: None,
+                    fields: email_fields("u3-new@x.com"),
+                }],
+            },
+        )
+        .unwrap();
+    results.push(format!("{replaced:?}"));
+    results
+}
+
+/// The `email` keyword that `eid` holds in `users`, if any.
+fn email_at(e: &Engine, eid: &str) -> Option<String> {
+    let state = e.state.read().unwrap();
+    let coll = &state.collections["users"];
+    let id = coll.interner.id(eid)?;
+    match &coll.fields["email"] {
+        FieldIndex::Keyword(k) => k.keyword_at(id),
+        _ => unreachable!("email is a keyword field"),
+    }
+}
+
 #[test]
 fn writes_behave_the_same_with_and_without_a_shadow() {
     let plain = Engine::new();
@@ -102,28 +154,21 @@ fn writes_behave_the_same_with_and_without_a_shadow() {
         .unwrap();
     let shadow_revision = shadowed.shadows.lock().unwrap()["users"].state.revision;
 
-    for e in [&plain, &shadowed] {
-        e.delete("users", "u1", None).unwrap();
-        e.unindex_docs(
-            "users",
-            BatchUnindexDocsRequest {
-                external_ids: vec!["u2".to_string()],
-            },
-        )
-        .unwrap();
-        e.replace_docs(
-            "users",
-            ReplaceDocsRequest {
-                docs: vec![ReplaceDocItem {
-                    external_id: "u3".to_string(),
-                    version: None,
-                    fields: email_fields("u3-new@x.com"),
-                }],
-            },
-        )
-        .unwrap();
-    }
+    // The shadow is open for every write of `shadowed`, `index` included.
+    let plain_results = run_writes(&plain);
+    let shadowed_results = run_writes(&shadowed);
 
+    assert_eq!(
+        plain_results, shadowed_results,
+        "each write returns the same result with an open shadow"
+    );
+    for eid in ["u1", "u2", "u3", "u4"] {
+        assert_eq!(
+            email_at(&plain, eid),
+            email_at(&shadowed, eid),
+            "stored email of {eid} is the same with an open shadow"
+        );
+    }
     assert_eq!(
         active_revision(&plain, "users"),
         active_revision(&shadowed, "users"),
