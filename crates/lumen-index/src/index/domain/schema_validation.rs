@@ -385,6 +385,16 @@ mod number_list_tests {
     }
 
     #[test]
+    fn value_kind_names_a_number_list() {
+        assert_eq!(value_kind(&FieldValue::NumberList(vec![1.0])), "f32[]");
+        assert_eq!(value_kind(&FieldValue::Vector(vec![1.0])), "f32[]");
+        assert_ne!(
+            value_kind(&FieldValue::NumberList(vec![1.0])),
+            value_kind(&FieldValue::Number(1.0))
+        );
+    }
+
+    #[test]
     fn number_field_refuses_a_number_list_as_f32_array() {
         let fi = FieldIndex::Number(NumberIndex::default());
         let err = validate_value(&fi, &FieldValue::NumberList(vec![1.0]), "n")
