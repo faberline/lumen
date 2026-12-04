@@ -106,9 +106,13 @@ pub(super) fn scoring_filter_refusal(
 }
 
 /// Refuse a request that sets `scoring` or `filter` before any work starts.
-/// `query` is required until #494, so `query_present` is always true here.
+/// `query` is optional since #494 (#650), so pass its real presence.
 pub(super) fn validate_scoring_and_filter(req: &SearchRequest) -> Result<(), ApiErr> {
-    match scoring_filter_refusal(true, req.scoring.is_some(), req.filter.is_some()) {
+    match scoring_filter_refusal(
+        req.query.is_some(),
+        req.scoring.is_some(),
+        req.filter.is_some(),
+    ) {
         Some((kind, message)) => Err(ApiErr::new(StatusCode::BAD_REQUEST, kind, message)),
         None => Ok(()),
     }
