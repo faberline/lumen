@@ -84,6 +84,12 @@ pub(super) fn eval_field_doc_union(
                 acc = i.forward.keys().copied().collect::<RoaringBitmap>();
             }
         }
+        FieldIndex::Decimal { index, .. } => {
+            // A doc holds one value, so only a `min_count` below 2 can match it.
+            if min_count < 2 {
+                acc = index.forward.keys().copied().collect::<RoaringBitmap>();
+            }
+        }
         FieldIndex::Keyword(k) => {
             if k.segment.is_some() {
                 acc = union_owned(k.live_terms(), min_count);
