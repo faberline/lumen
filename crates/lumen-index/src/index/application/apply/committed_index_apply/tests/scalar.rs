@@ -342,3 +342,78 @@ fn borrowed_index_refuses_int64_on_a_keyword_field_with_the_type_mismatch() {
     let err = got.unwrap_err();
     assert!(err.contains("`kw`") && err.contains("int64"), "{err}");
 }
+
+/// The value that `eid` holds in the `int64` field `n` of `docs`, if any.
+fn int64_at(engine: &Engine, eid: &str) -> Option<i64> {
+    let state = engine.state.read().unwrap();
+    let coll = &state.collections["docs"];
+    let id = coll.interner.id(eid)?;
+    match &coll.fields["n"] {
+        FieldIndex::Int64(i) => i.value_at(id),
+        _ => unreachable!("n is an int64 field"),
+    }
+}
+
+/// Sends `req` through the committed index path and checks that it falls
+/// back (`Ok(false)`): the committed planner has no `int64` arm, so the owned
+/// decoder stores the value. The owned decoder then applies the request.
+fn apply_committed_falls_back_to_owned(
+    engine: &Engine,
+    req: &crate::shared_kernel::types::document::IndexRequest,
+    sequence: u64,
+) {
+    let bytes = WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: req.clone(),
+    })
+    .encode()
+    .unwrap();
+    let scanner = FastIndexScanner::parse(&bytes).unwrap();
+    let mut outcome = None;
+    let completed = engine
+        .try_apply_committed_index(&scanner, sequence, |apply, result| {
+            apply.advance_sequence(sequence);
+            outcome = Some(result);
+        })
+        .unwrap();
+    assert!(!completed, "the committed path must not store int64 itself");
+    assert!(outcome.is_none(), "a fallback runs no completion");
+    engine.index_inner("docs", req.clone(), None, None).unwrap();
+}
+
+#[test]
+fn committed_index_of_an_int64_field_stores_the_value() {
+    let engine = std::sync::Arc::new(Engine::with_change_budget(
+        crate::ingest::domain::change_budget::ChangeBudget::with_hard_limit(32 * 1024 * 1024),
+    ));
+    engine
+        .create_collection_inner(
+            "docs",
+            crate::shared_kernel::types::schema::CreateCollectionRequest {
+                fields: serde_json::from_value(serde_json::json!({"n": {"type": "int64"}}))
+                    .unwrap(),
+            },
+        )
+        .unwrap();
+
+    let first = request(
+        vec![
+            item("a", "n", FieldValue::Int64(i64::MAX), None),
+            item("b", "n", FieldValue::Int64(9007199254740993), None),
+        ],
+        None,
+    );
+    apply_committed_falls_back_to_owned(&engine, &first, 1);
+    assert_eq!(int64_at(&engine, "a"), Some(i64::MAX));
+    assert_eq!(int64_at(&engine, "b"), Some(9007199254740993));
+
+    let second = request(vec![item("a", "n", FieldValue::Int64(7), None)], None);
+    apply_committed_falls_back_to_owned(&engine, &second, 2);
+    assert_eq!(int64_at(&engine, "a"), Some(7));
+    let state = engine.state.read().unwrap();
+    let coll = &state.collections["docs"];
+    match &coll.fields["n"] {
+        FieldIndex::Int64(i) => assert!(i.exact(i64::MAX).is_empty()),
+        _ => unreachable!("n is an int64 field"),
+    }
+}
