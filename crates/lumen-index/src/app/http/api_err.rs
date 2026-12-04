@@ -30,6 +30,7 @@ pub(crate) fn batch_search_storage_error(e: anyhow::Error) -> BatchSearchResult 
         Some(StorageError::InvalidCollectionName(_)) => "invalid_collection_name",
         Some(StorageError::UnknownField { .. }) => "unknown_field",
         Some(StorageError::ShadowRebuildRequired { .. }) => "shadow_rebuild_required",
+        Some(StorageError::ShadowAlreadyOpen(_)) => "shadow_already_open",
         Some(StorageError::TypeMismatch { .. }) => "type_mismatch",
         Some(StorageError::DuplicatesOnText(_)) => "bad_request",
         Some(StorageError::InvalidNumber(_)) => "invalid_number",
@@ -173,6 +174,9 @@ impl From<anyhow::Error> for ApiErr {
                     "shadow_rebuild_required",
                     e.to_string(),
                 ),
+                StorageError::ShadowAlreadyOpen(_) => {
+                    Self::new(StatusCode::CONFLICT, "shadow_already_open", e.to_string())
+                }
                 StorageError::TypeMismatch { .. } => Self::new(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "type_mismatch",
