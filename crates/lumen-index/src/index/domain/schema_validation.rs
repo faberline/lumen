@@ -279,6 +279,48 @@ mod int64_value_tests {
         assert!(validate_value(&fi, &FieldValue::Int64(7), "count").is_ok());
         assert!(validate_value(&fi, &FieldValue::Int64(i64::MAX), "count").is_ok());
     }
+
+    #[test]
+    fn validate_value_accepts_integers_on_an_int64_field() {
+        let spec = FieldSpec {
+            field_type: FieldType::Int64,
+            analyzer: None,
+            multi: None,
+            dim: None,
+            metric: None,
+            backend: None,
+            quantize: None,
+            precision: None,
+            scale: None,
+            facetable: false,
+        };
+        let fi = FieldIndex::from_spec(&spec).expect("an int64 field builds an index");
+        for ok in [
+            FieldValue::Int64(i64::MIN),
+            FieldValue::Int64(i64::MAX),
+            FieldValue::Number(5.0),
+        ] {
+            assert!(validate_value(&fi, &ok, "n").is_ok(), "{ok:?} must pass");
+        }
+        for refused in [
+            FieldValue::Number(1.5),
+            // Negative control: an integral number past 2^53 fails only on the bound.
+            FieldValue::Number(9007199254740994.0),
+            FieldValue::String("1".into()),
+        ] {
+            let err = validate_value(&fi, &refused, "n").expect_err("value must be refused");
+            assert!(
+                matches!(
+                    err.downcast_ref::<StorageError>(),
+                    Some(StorageError::TypeMismatch {
+                        expected: FieldType::Int64,
+                        ..
+                    })
+                ),
+                "wrong error for {refused:?}: {err}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

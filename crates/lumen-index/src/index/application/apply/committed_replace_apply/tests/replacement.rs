@@ -270,3 +270,33 @@ fn borrowed_replace_refuses_int64_on_a_keyword_field_with_the_type_mismatch() {
     }
     assert_visible_parity(&actual, &reference);
 }
+
+#[test]
+fn committed_replace_of_an_int64_field_falls_back_to_the_owned_decoder() {
+    let schema = CreateCollectionRequest {
+        fields: serde_json::from_value(serde_json::json!({"n": {"type": "int64"}})).unwrap(),
+    };
+    let engine = Engine::with_change_budget(ChangeBudget::with_hard_limit(32 * 1024 * 1024));
+    engine.create_collection_inner("docs", schema).unwrap();
+    let req = ReplaceDocsRequest {
+        docs: vec![doc("id", None, [("n", FieldValue::Int64(i64::MAX))])],
+    };
+    let bytes = wire(req.clone());
+    let mut owner = || Ok(());
+    assert!(!engine
+        .try_apply_committed_replace_with_capacity_owner(
+            &bytes,
+            1,
+            &mut owner,
+            |_, _| panic!("the borrowed path must not complete")
+        )
+        .unwrap());
+    engine.replace_docs_inner("docs", req, None, None).unwrap();
+    let state = engine.state.read().unwrap();
+    let coll = &state.collections["docs"];
+    let id = coll.interner.id("id").unwrap();
+    let FieldIndex::Int64(n) = &coll.fields["n"] else {
+        unreachable!()
+    };
+    assert_eq!(n.value_at(id), Some(i64::MAX));
+}

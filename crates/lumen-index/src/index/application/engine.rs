@@ -14,6 +14,8 @@ mod delete;
 mod duplicates;
 #[cfg(test)]
 mod empty_list_tests;
+#[cfg(test)]
+mod int64_write_tests;
 mod idempotency;
 pub mod index;
 mod lookup;
