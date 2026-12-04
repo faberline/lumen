@@ -271,6 +271,7 @@ fn state_fingerprint(engine: &Engine) -> serde_json::Value {
                             "false": index.false_docs.len(),
                         }),
                         FieldIndex::Int64(index) => serde_json::json!({ "values": index.values.len(), "docs": index.forward.len() }),
+                        FieldIndex::Decimal { index, .. } => serde_json::json!({ "values": index.forward.len() }),
                     };
                     (name, value)
                 })

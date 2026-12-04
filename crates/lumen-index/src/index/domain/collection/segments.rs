@@ -299,7 +299,10 @@ fn map_loaded_base_rows(index: &mut FieldIndex, ids: Vec<u32>) -> Result<()> {
         FieldIndex::Set(index) => &mut index.segment,
         FieldIndex::Hash(index) => &mut index.segment,
         FieldIndex::Text { idx, .. } => &mut idx.segment,
-        FieldIndex::Vector { .. } | FieldIndex::Boolean(_) | FieldIndex::Int64(_) => return Ok(()),
+        FieldIndex::Vector { .. }
+        | FieldIndex::Boolean(_)
+        | FieldIndex::Int64(_)
+        | FieldIndex::Decimal { .. } => return Ok(()),
     };
     let reader = segment
         .as_ref()
@@ -386,5 +389,7 @@ fn record_field_coverage(
         FieldIndex::Boolean(_) => {}
         // An int64 field is not in the segment coverage yet (#407).
         FieldIndex::Int64(_) => {}
+        // A decimal field is not in the segment coverage yet (#436).
+        FieldIndex::Decimal { .. } => {}
     }
 }

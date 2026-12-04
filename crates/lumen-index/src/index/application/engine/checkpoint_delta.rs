@@ -183,6 +183,7 @@ impl Engine {
                 }
                 FieldIndex::Boolean(_) => false,
                 FieldIndex::Int64(_) => false,
+                FieldIndex::Decimal { .. } => false,
             };
             let id = coll.interner.id(eid).expect("interned delta ID");
             if present {
