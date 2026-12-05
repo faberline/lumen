@@ -102,6 +102,10 @@ impl ComposedSegmentReader {
         let (r, i) = self.winner(id);
         r.hash_at(i)
     }
+    pub fn int64_at(&self, id: u32) -> Option<i64> {
+        let (r, i) = self.winner(id);
+        r.int64_at(i)
+    }
     pub fn text_is_present(&self, id: u32) -> bool {
         let (r, i) = self.winner(id);
         r.text_is_present(i)

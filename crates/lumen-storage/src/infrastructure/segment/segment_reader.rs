@@ -4,6 +4,7 @@
 pub mod columns;
 pub mod eid;
 pub mod hash;
+pub mod int64;
 pub mod keyword;
 pub mod number;
 pub mod set;
