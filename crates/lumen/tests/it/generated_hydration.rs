@@ -313,6 +313,7 @@ edition = "2021"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-native-roots"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["rt"] }
 "#,
     )
     .expect("write hydration smoke Cargo.toml");

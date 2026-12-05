@@ -1033,7 +1033,14 @@ fn main() {
     let base_url = args[1].clone();
     let scenario = args[2].as_str();
     let policy = client::TransportPolicy {
-        retry: Some(client::RetryPolicy { max_attempts: 3, delay: |_| Duration::ZERO }),
+        retry: Some(client::RetryPolicy {
+            max_attempts: 3,
+            delay: |_| Duration::ZERO,
+            base_delay: Duration::ZERO,
+            max_delay: Duration::ZERO,
+            jitter: 0.0,
+            ..client::RetryPolicy::default()
+        }),
         ..client::TransportPolicy::default()
     };
     let client = client::Client::with_policy(base_url, policy);
