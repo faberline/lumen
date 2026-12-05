@@ -133,3 +133,8 @@ pub trait NumberStreamProjection {
     fn number_keys(&self, emit: &mut dyn FnMut(u64) -> Result<()>) -> Result<()>;
     fn number_posting(&self, key: u64, emit: &mut dyn FnMut(u32) -> Result<()>) -> Result<bool>;
 }
+/// An int64 source for a projection: one rewindable pass over the rows.
+pub trait Int64StreamProjection {
+    fn n_docs(&self) -> u32;
+    fn int64_row(&self, row: u32, emit: &mut dyn FnMut(Option<i64>) -> Result<()>) -> Result<()>;
+}
