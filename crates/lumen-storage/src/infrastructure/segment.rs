@@ -31,6 +31,7 @@ pub mod codecs;
 pub mod eid_writer;
 pub mod format;
 pub mod hash_writer;
+pub mod int64_writer;
 pub mod keyword_writer;
 pub mod number_writer;
 pub mod reader_cache;
@@ -185,6 +186,9 @@ const ROLE_NUMBER_POSTINGS: u8 = 14;
 /// separate fixed mmap column: `elem_count` is the number of dictionary terms,
 /// while this column has `elem_count + 1` `u64` byte offsets.
 const ROLE_DICT_OFFSETS: u8 = 15;
+/// Int64 forward column (`u64[n_docs]`, the two's-complement bits of each `i64`; 0 for an absent
+/// row). FIXED width, zero-copy like [`ROLE_HASH`]. The present bitset says which rows hold a value.
+const ROLE_INT64: u8 = 16;
 
 /// Codec discriminant for [`ColumnRef::codec`]. A fixed-width column is stored
 /// raw (zero-copy `try_cast_slice` on read); a var-width column is LZ4-blocked.
