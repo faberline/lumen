@@ -9,6 +9,7 @@ pub mod hash;
 pub mod int64;
 pub mod keyword;
 pub mod number;
+pub mod number_multi;
 pub mod projection_columns;
 pub mod scalar_projection;
 pub mod set;

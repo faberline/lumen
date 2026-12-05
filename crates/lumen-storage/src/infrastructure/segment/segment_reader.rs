@@ -7,6 +7,7 @@ pub mod hash;
 pub mod int64;
 pub mod keyword;
 pub mod number;
+pub mod number_multi;
 pub mod set;
 pub mod text;
 pub mod vector;

@@ -33,6 +33,7 @@ pub mod format;
 pub mod hash_writer;
 pub mod int64_writer;
 pub mod keyword_writer;
+pub mod number_multi_writer;
 pub mod number_writer;
 pub mod reader_cache;
 pub mod segment_reader;
@@ -189,6 +190,13 @@ const ROLE_DICT_OFFSETS: u8 = 15;
 /// Int64 forward column (`u64[n_docs]`, the two's-complement bits of each `i64`; 0 for an absent
 /// row). FIXED width, zero-copy like [`ROLE_HASH`]. The present bitset says which rows hold a value.
 const ROLE_INT64: u8 = 16;
+/// Multi number offsets column (`u64[n_docs + 1]`, FIXED width): entry `i` is the index of the
+/// first value of doc `i` in [`ROLE_NUMBER_MULTI_VALUES`]; the last entry is the total. The count
+/// of doc `i` is `offsets[i + 1] - offsets[i]`. Present only in a multi number segment.
+const ROLE_NUMBER_MULTI_OFFSETS: u8 = 17;
+/// Multi number values column (`u64[total]`, FIXED width): the `f64::to_bits` of every value, doc
+/// after doc, each doc's values in ascending `sortable_bits` order and de-duplicated by it.
+const ROLE_NUMBER_MULTI_VALUES: u8 = 18;
 
 /// Codec discriminant for [`ColumnRef::codec`]. A fixed-width column is stored
 /// raw (zero-copy `try_cast_slice` on read); a var-width column is LZ4-blocked.
