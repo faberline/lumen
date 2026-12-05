@@ -20,8 +20,6 @@ pub(in crate::index) struct DecimalIndex {
 
 impl DecimalIndex {
     /// Record `key` for `id`. An id that already holds another key moves.
-    // No caller yet (wired in a later child of #436).
-    #[allow(dead_code)]
     pub(in crate::index) fn insert(&mut self, id: u32, key: i128) {
         if let Some(previous) = self.forward.insert(id, key) {
             self.detach(id, previous);
@@ -45,8 +43,6 @@ impl DecimalIndex {
     }
 
     /// The key that `id` holds.
-    // No caller yet (wired in a later child of #436).
-    #[allow(dead_code)]
     pub(in crate::index) fn key_at(&self, id: u32) -> Option<i128> {
         self.forward.get(&id).copied()
     }
