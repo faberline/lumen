@@ -7,6 +7,7 @@ pub(in crate::index) type RankedPage = (Vec<(u32, f32)>, u64);
 pub(in crate::index) type PlannedPage = (Vec<(u32, f32)>, u64, plan::PlanKind);
 
 mod clause;
+mod decimal;
 pub(in crate::index) mod eval;
 mod filter_page;
 mod int64;

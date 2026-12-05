@@ -8,6 +8,7 @@ use roaring::RoaringBitmap;
 use crate::index::domain::collection::Collection;
 use crate::index::domain::field_index::FieldIndex;
 use crate::index::domain::keyword_index::KeywordIndex;
+use crate::index::domain::query::decimal::decimal_range_bounds;
 use crate::index::domain::query::int64::int64_range_window;
 use crate::index::domain::sortable_f64::{bound_to_bits, SortableF64};
 use crate::index::domain::storage_error::StorageError;
@@ -53,8 +54,16 @@ pub(super) fn eval_range(coll: &Collection, r: &RangeQuery) -> Result<RoaringBit
             Some((lo, hi)) => Ok(i.range(Bound::Included(lo), Bound::Included(hi))),
             None => Ok(RoaringBitmap::new()),
         },
+        FieldIndex::Decimal {
+            index,
+            precision,
+            scale,
+        } => {
+            let (low, high) = decimal_range_bounds(r, *precision, *scale)?;
+            Ok(index.range(low, high))
+        }
         _ => unreachable!(
-            "FieldType capability mapping only permits number, int64 and keyword range"
+            "FieldType capability mapping only permits number, int64, decimal and keyword range"
         ),
     }
 }

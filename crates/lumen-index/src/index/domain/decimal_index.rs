@@ -48,15 +48,11 @@ impl DecimalIndex {
     }
 
     /// The docs whose key is exactly `key`.
-    // No caller yet (wired in a later child of #436).
-    #[allow(dead_code)]
     pub(in crate::index) fn exact(&self, key: i128) -> RoaringBitmap {
         self.values.get(&key).cloned().unwrap_or_default()
     }
 
     /// The docs whose key lies between `low` and `high`.
-    // No caller yet (wired in a later child of #436).
-    #[allow(dead_code)]
     pub(in crate::index) fn range(&self, low: Bound<i128>, high: Bound<i128>) -> RoaringBitmap {
         let mut docs = RoaringBitmap::new();
         if range_is_empty(low, high) {
@@ -66,6 +62,17 @@ impl DecimalIndex {
             docs |= bits;
         }
         docs
+    }
+
+    /// How many docs have a key between `low` and `high`, without building a bitmap.
+    pub(in crate::index) fn range_len(&self, low: Bound<i128>, high: Bound<i128>) -> u64 {
+        if range_is_empty(low, high) {
+            return 0;
+        }
+        self.values
+            .range((low, high))
+            .map(|(_, bits)| bits.len())
+            .sum()
     }
 
     /// `(key, id)` pairs in key order. Ids inside one key stay ascending; `descending` reverses the keys only.
@@ -263,5 +270,21 @@ mod tests {
 
         index.remove(1);
         assert_eq!(index.bytes, 0);
+    }
+
+    #[test]
+    fn range_len_counts_docs_without_building_a_bitmap() {
+        let mut index = DecimalIndex::default();
+        index.insert(1, 1);
+        index.insert(2, 1);
+        index.insert(3, 5);
+
+        assert_eq!(index.range_len(Bound::Included(1), Bound::Included(5)), 3);
+        assert_eq!(index.range_len(Bound::Excluded(1), Bound::Unbounded), 1);
+        assert_eq!(
+            index.range_len(Bound::Included(5), Bound::Included(1)),
+            0,
+            "an inverted range counts nothing"
+        );
     }
 }

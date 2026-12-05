@@ -11,6 +11,7 @@ use crate::index::domain::analysis::tokenize;
 use crate::index::domain::collection::Collection;
 use crate::index::domain::field_index::FieldIndex;
 use crate::index::domain::query::clause::eval_filter_bitmap_conjunction;
+use crate::index::domain::query::decimal::{decimal_range_bounds, decimal_term_key};
 use crate::index::domain::query::int64::{int64_range_window, int64_term_value};
 use crate::index::domain::query::range::range_bounds;
 use crate::index::domain::sortable_f64::SortableF64;
@@ -96,6 +97,16 @@ pub(super) fn estimate_selectivity(coll: &Collection, node: &QueryNode) -> u64 {
                 .ok()
                 .flatten()
                 .map_or(0, |x| i.values.get(&x).map_or(0, |b| b.len())),
+            (
+                Some(FieldIndex::Decimal {
+                    index,
+                    precision,
+                    scale,
+                }),
+                v,
+            ) => decimal_term_key(v, *precision, *scale)
+                .ok()
+                .map_or(0, |key| index.values.get(&key).map_or(0, |b| b.len())),
             _ => u64::MAX,
         },
         QueryNode::Terms(t) => match coll.fields.get(&t.field) {
@@ -128,6 +139,14 @@ pub(super) fn estimate_selectivity(coll: &Collection, node: &QueryNode) -> u64 {
             Some(FieldIndex::Int64(i)) => match int64_range_window(r) {
                 Ok(Some((lo, hi))) => i.range_len(Bound::Included(lo), Bound::Included(hi)),
                 Ok(None) => 0,
+                Err(_) => u64::MAX,
+            },
+            Some(FieldIndex::Decimal {
+                index,
+                precision,
+                scale,
+            }) => match decimal_range_bounds(r, *precision, *scale) {
+                Ok((low, high)) => index.range_len(low, high),
                 Err(_) => u64::MAX,
             },
             _ => u64::MAX,
