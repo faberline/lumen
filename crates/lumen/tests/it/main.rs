@@ -142,6 +142,7 @@ mod segment_backpressure_metric;
 mod segment_checkpoint_vector_sidecar;
 mod segment_startup_replay_budget;
 mod serving_tls_rotation;
+mod shadow_dual_validation;
 mod shared_stateful_foundations;
 mod snapshot_round_trip_keeps_sealed_inverted_index;
 mod snapshot_ships_only_the_forward_column;
