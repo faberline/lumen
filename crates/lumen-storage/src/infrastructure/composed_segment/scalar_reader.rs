@@ -106,6 +106,10 @@ impl ComposedSegmentReader {
         let (r, i) = self.winner(id);
         r.int64_at(i)
     }
+    pub fn number_values_at(&self, id: u32) -> Option<Vec<f64>> {
+        let (r, i) = self.winner(id);
+        r.number_values_at(i)
+    }
     pub fn text_is_present(&self, id: u32) -> bool {
         let (r, i) = self.winner(id);
         r.text_is_present(i)

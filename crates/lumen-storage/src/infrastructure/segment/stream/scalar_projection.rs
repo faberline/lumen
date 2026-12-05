@@ -138,3 +138,12 @@ pub trait Int64StreamProjection {
     fn n_docs(&self) -> u32;
     fn int64_row(&self, row: u32, emit: &mut dyn FnMut(Option<i64>) -> Result<()>) -> Result<()>;
 }
+/// A multi number source for a projection: one rewindable pass over the rows.
+pub trait NumberMultiStreamProjection {
+    fn n_docs(&self) -> u32;
+    fn number_multi_row(
+        &self,
+        row: u32,
+        emit: &mut dyn FnMut(Option<Vec<f64>>) -> Result<()>,
+    ) -> Result<()>;
+}
