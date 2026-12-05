@@ -706,6 +706,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid request: pagination out of range, or scoring or filter set (not supported yet)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         },
         "x-post-twin": "/collections/{collection_id}/search",
@@ -1406,6 +1416,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request: pagination out of range, or scoring or filter set (not supported yet)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }

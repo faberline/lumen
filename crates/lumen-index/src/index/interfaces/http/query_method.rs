@@ -17,7 +17,9 @@ use axum::response::{IntoResponse, Json};
 use crate::access::application::authorization::AuthContext;
 use crate::app::http::app_state::AppState;
 use crate::index::interfaces::http::batch_search::batch_search_core;
-use crate::index::interfaces::http::search::{search_core, validate_page_bounds};
+use crate::index::interfaces::http::search::{
+    search_core, validate_page_bounds, validate_scoring_and_filter,
+};
 use crate::shared_kernel::types::search::{BatchSearchRequest, SearchRequest};
 
 /// `true` for the RFC 10008 QUERY method. `http::Method` has no `QUERY`
@@ -78,6 +80,9 @@ pub(crate) async fn collection_id_query_dispatch(
     match Json::<SearchRequest>::from_request(request, &state).await {
         Ok(Json(req)) => {
             if let Err(e) = validate_page_bounds(&req) {
+                return e.into_response();
+            }
+            if let Err(e) = validate_scoring_and_filter(&req) {
                 return e.into_response();
             }
             match search_core(&state, &auth, &headers, &collection_id, req).await {
