@@ -49,6 +49,8 @@ pub(in crate::index) fn make_sort_values_cursor(values: &[SortValue], docid: u32
             SortValue::Number(bits) => serde_json::json!({"n": bits}),
             SortValue::Keyword(term) => serde_json::json!({"s": term}),
             SortValue::Int64(v) => serde_json::json!({"i": v}),
+            // A JSON number cannot hold an i128, so the scaled key travels as a string.
+            SortValue::Decimal(v) => serde_json::json!({"d": v.to_string()}),
         })
         .collect();
     let payload = serde_json::json!({"v": 2, "m": "sortv", "k": keys, "d": docid});
@@ -86,6 +88,13 @@ pub(in crate::index) fn parse_page_cursor(s: &str) -> Option<PageCursor> {
                     }
                     if let Some(v) = value.get("i").and_then(|i| i.as_i64()) {
                         return Some(SortValue::Int64(v));
+                    }
+                    if let Some(v) = value
+                        .get("d")
+                        .and_then(|d| d.as_str())
+                        .and_then(|d| d.parse::<i128>().ok())
+                    {
+                        return Some(SortValue::Decimal(v));
                     }
                     value
                         .get("s")

@@ -71,6 +71,7 @@ fn cursor_value_matches_kind(value: &SortValue, kind: SortFieldKind) -> bool {
         (SortValue::Number(_), SortFieldKind::Number)
             | (SortValue::Keyword(_), SortFieldKind::Keyword)
             | (SortValue::Int64(_), SortFieldKind::Int64)
+            | (SortValue::Decimal(_), SortFieldKind::Decimal)
     )
 }
 
@@ -211,6 +212,26 @@ pub(super) fn try_generic_sort_plan(
             }
             SortOrder::Desc => {
                 for docs in i.values.values().rev() {
+                    if !visit_sorted_bucket(
+                        coll, req, sort, docs, sort_after, &mut page, &mut total,
+                    )? {
+                        break;
+                    }
+                }
+            }
+        },
+        Some(FieldIndex::Decimal { index, .. }) => match first.order {
+            SortOrder::Asc => {
+                for docs in index.values.values() {
+                    if !visit_sorted_bucket(
+                        coll, req, sort, docs, sort_after, &mut page, &mut total,
+                    )? {
+                        break;
+                    }
+                }
+            }
+            SortOrder::Desc => {
+                for docs in index.values.values().rev() {
                     if !visit_sorted_bucket(
                         coll, req, sort, docs, sort_after, &mut page, &mut total,
                     )? {
