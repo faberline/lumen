@@ -183,7 +183,16 @@ impl Engine {
         }
     }
 
-    fn apply_local_record(&self, mut entry: RaftLogEntry) -> Result<ApplyOutcome> {
+    fn apply_local_record(&self, entry: RaftLogEntry) -> Result<ApplyOutcome> {
+        self.apply_with_shadow_gate(entry)
+    }
+
+    /// The apply of one direct call with no shadow gate. Callers outside the
+    /// gate must not use it for a collection with an open shadow.
+    pub(in crate::index::application) fn apply_local_record_unchecked(
+        &self,
+        mut entry: RaftLogEntry,
+    ) -> Result<ApplyOutcome> {
         // Direct calls have no committed log source yet. Capacity refusal is
         // therefore safe only before the first state mutation. Never wait for
         // checkpoint work from a caller that may not have a background driver.
