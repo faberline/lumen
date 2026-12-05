@@ -152,7 +152,6 @@ fn writes_behave_the_same_with_and_without_a_shadow() {
     shadowed
         .begin_shadow("users", "op-1", target_schema())
         .unwrap();
-    let shadow_revision = shadowed.shadows.lock().unwrap()["users"].state.revision;
 
     // The shadow is open for every write of `shadowed`, `index` included.
     let plain_results = run_writes(&plain);
@@ -176,7 +175,7 @@ fn writes_behave_the_same_with_and_without_a_shadow() {
     );
     assert_eq!(
         shadowed.shadows.lock().unwrap()["users"].state.revision,
-        shadow_revision,
-        "validation-only: no write moves the shadow's revision"
+        active_revision(&shadowed, "users"),
+        "the shadow revision follows the active revision"
     );
 }
