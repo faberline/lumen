@@ -143,6 +143,17 @@ fn apply_value(
             n.bytes += bytes;
             Ok(bytes)
         }
+        (FieldIndex::Int64(i), v @ (FieldValue::Int64(_) | FieldValue::Number(_))) => {
+            crate::index::domain::schema_validation::int64_value_ok(v, field_name)?;
+            let stored = match v {
+                FieldValue::Int64(x) => *x,
+                FieldValue::Number(x) => *x as i64,
+                _ => unreachable!("matched above"),
+            };
+            let before = i.bytes;
+            i.insert(id, stored);
+            Ok(i.bytes.saturating_sub(before))
+        }
         (FieldIndex::Set(s), FieldValue::StringList(elems)) => {
             let mut bytes = 0u64;
             let mut seen = BTreeSet::new();
