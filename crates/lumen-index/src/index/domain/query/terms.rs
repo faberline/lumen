@@ -8,6 +8,7 @@ use roaring::RoaringBitmap;
 
 use crate::index::domain::collection::Collection;
 use crate::index::domain::field_index::FieldIndex;
+use crate::index::domain::query::int64::int64_term_value;
 use crate::index::domain::sortable_f64::SortableF64;
 use crate::index::domain::storage_error::StorageError;
 use crate::shared_kernel::types::document::FieldValue;
@@ -187,6 +188,10 @@ pub(super) fn eval_term(coll: &Collection, t: &TermQuery) -> Result<RoaringBitma
                 .map(|c| c.into_owned())
                 .unwrap_or_default()
         }
+        (FieldIndex::Int64(i), v) => match int64_term_value(&t.field, v)? {
+            Some(x) => i.exact(x),
+            None => RoaringBitmap::new(),
+        },
         _ => bail!("term query type mismatch on field `{}`", t.field),
     })
 }
@@ -278,6 +283,11 @@ pub(super) fn eval_terms(coll: &Collection, t: &TermsQuery) -> Result<RoaringBit
                     let key = SortableF64::new(v.as_query_number().unwrap_or_default())?;
                     if let Some(set) = nx.value_postings(key) {
                         acc |= set.as_ref();
+                    }
+                }
+                (FieldIndex::Int64(i), v) => {
+                    if let Some(x) = int64_term_value(&t.field, v)? {
+                        acc |= i.exact(x);
                     }
                 }
                 _ => bail!("terms query type mismatch on field `{}`", t.field),
