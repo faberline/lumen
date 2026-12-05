@@ -8,6 +8,7 @@ use roaring::RoaringBitmap;
 
 use crate::index::domain::collection::Collection;
 use crate::index::domain::field_index::FieldIndex;
+use crate::index::domain::query::decimal::decimal_term_key;
 use crate::index::domain::query::int64::int64_term_value;
 use crate::index::domain::sortable_f64::SortableF64;
 use crate::index::domain::storage_error::StorageError;
@@ -192,6 +193,14 @@ pub(super) fn eval_term(coll: &Collection, t: &TermQuery) -> Result<RoaringBitma
             Some(x) => i.exact(x),
             None => RoaringBitmap::new(),
         },
+        (
+            FieldIndex::Decimal {
+                index,
+                precision,
+                scale,
+            },
+            v,
+        ) => index.exact(decimal_term_key(v, *precision, *scale)?),
         _ => bail!("term query type mismatch on field `{}`", t.field),
     })
 }
@@ -289,6 +298,16 @@ pub(super) fn eval_terms(coll: &Collection, t: &TermsQuery) -> Result<RoaringBit
                     if let Some(x) = int64_term_value(&t.field, v)? {
                         acc |= i.exact(x);
                     }
+                }
+                (
+                    FieldIndex::Decimal {
+                        index,
+                        precision,
+                        scale,
+                    },
+                    v,
+                ) => {
+                    acc |= index.exact(decimal_term_key(v, *precision, *scale)?);
                 }
                 _ => bail!("terms query type mismatch on field `{}`", t.field),
             }

@@ -13,6 +13,7 @@ fn score_of(hits: &[SearchHit], eid: &str) -> f32 {
         .expect("scored hit")
 }
 
+mod decimal;
 mod eval;
 mod exists_duplicated;
 mod float64;
