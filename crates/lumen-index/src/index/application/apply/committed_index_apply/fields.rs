@@ -187,9 +187,9 @@ impl Engine {
                 let mut replacement_ledger = None;
                 let plan = if let Some(input) = replacement {
                     if scanner.items().any(|item| {
-                        coll.fields
-                            .get(item.field)
-                            .is_some_and(|index| index.field_type() == FieldType::Int64)
+                        coll.fields.get(item.field).is_some_and(|index| {
+                            matches!(index.field_type(), FieldType::Int64 | FieldType::Decimal)
+                        })
                     }) {
                         return Ok(false);
                     }

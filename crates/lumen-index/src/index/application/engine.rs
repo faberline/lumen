@@ -10,6 +10,8 @@ mod checkpoint_publish;
 mod checkpoint_vectors;
 pub mod collections;
 pub mod cost;
+#[cfg(test)]
+mod decimal_write_tests;
 mod delete;
 mod duplicates;
 #[cfg(test)]

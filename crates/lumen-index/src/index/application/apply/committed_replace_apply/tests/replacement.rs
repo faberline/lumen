@@ -297,3 +297,54 @@ fn committed_replace_of_an_int64_field_falls_back_to_the_owned_decoder() {
     };
     assert_eq!(n.value_at(id), Some(i64::MAX));
 }
+
+/// A collection `docs` with one decimal field `p` (scale 2). The shared `engine()` has none.
+fn decimal_engine() -> std::sync::Arc<Engine> {
+    let engine = std::sync::Arc::new(Engine::with_change_budget(ChangeBudget::with_hard_limit(
+        32 * 1024 * 1024,
+    )));
+    engine
+        .create_collection_inner(
+            "docs",
+            CreateCollectionRequest {
+                fields: serde_json::from_value(serde_json::json!({
+                    "p": {"type": "decimal", "precision": 10, "scale": 2}
+                }))
+                .unwrap(),
+            },
+        )
+        .unwrap();
+    engine
+}
+
+#[test]
+fn committed_replace_of_a_decimal_field_falls_back_to_the_owned_decoder() {
+    let engine = decimal_engine();
+    let bytes = wire(ReplaceDocsRequest {
+        docs: vec![doc("id", None, [("p", FieldValue::String("12.34".into()))])],
+    });
+    let mut owner = || Ok(());
+    assert!(!engine
+        .try_apply_committed_replace_with_capacity_owner(&bytes, 1, &mut owner, |_, _| {
+            panic!("the borrowed path must not complete")
+        })
+        .unwrap());
+
+    engine
+        .replace_docs_inner(
+            "docs",
+            ReplaceDocsRequest {
+                docs: vec![doc("id", None, [("p", FieldValue::String("12.34".into()))])],
+            },
+            None,
+            None,
+        )
+        .unwrap();
+    let state = engine.state.read().unwrap();
+    let coll = &state.collections["docs"];
+    let id = coll.interner.id("id").unwrap();
+    let FieldIndex::Decimal { index, .. } = &coll.fields["p"] else {
+        unreachable!()
+    };
+    assert_eq!(index.key_at(id), Some(1234));
+}
