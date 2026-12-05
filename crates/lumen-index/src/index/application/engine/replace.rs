@@ -175,6 +175,16 @@ impl Engine {
                     && x.abs() <= 9007199254740992.0
                     && i.value_at(id) == Some(*x as i64)
             }
+            (
+                FieldIndex::Decimal {
+                    index,
+                    precision,
+                    scale,
+                },
+                v,
+            ) => crate::index::domain::decimal::parse_decimal_value(v, *precision, *scale)
+                .ok()
+                .is_some_and(|key| index.key_at(id) == Some(key)),
             (FieldIndex::Set(s), FieldValue::StringList(elems)) => {
                 let want: BTreeSet<String> = elems.iter().cloned().collect();
                 s.set_members(id) == Some(want)

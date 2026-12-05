@@ -355,7 +355,7 @@ fn int64_at(engine: &Engine, eid: &str) -> Option<i64> {
 }
 
 /// Sends `req` through the committed index path and checks that it falls
-/// back (`Ok(false)`): the committed planner has no `int64` arm, so the owned
+/// back (`Ok(false)`): the committed planner has no arm for this type, so the owned
 /// decoder stores the value. The owned decoder then applies the request.
 fn apply_committed_falls_back_to_owned(
     engine: &Engine,
@@ -376,7 +376,10 @@ fn apply_committed_falls_back_to_owned(
             outcome = Some(result);
         })
         .unwrap();
-    assert!(!completed, "the committed path must not store int64 itself");
+    assert!(
+        !completed,
+        "the committed path must not store this type itself"
+    );
     assert!(outcome.is_none(), "a fallback runs no completion");
     engine.index_inner("docs", req.clone(), None, None).unwrap();
 }
@@ -415,5 +418,58 @@ fn committed_index_of_an_int64_field_stores_the_value() {
     match &coll.fields["n"] {
         FieldIndex::Int64(i) => assert!(i.exact(i64::MAX).is_empty()),
         _ => unreachable!("n is an int64 field"),
+    }
+}
+
+/// The scaled key that `eid` holds in the `decimal` field `p` of `docs`, if any.
+fn decimal_at(engine: &Engine, eid: &str) -> Option<i128> {
+    let state = engine.state.read().unwrap();
+    let coll = &state.collections["docs"];
+    let id = coll.interner.id(eid)?;
+    match &coll.fields["p"] {
+        FieldIndex::Decimal { index, .. } => index.key_at(id),
+        _ => unreachable!("p is a decimal field"),
+    }
+}
+
+#[test]
+fn committed_index_of_a_decimal_field_stores_the_value() {
+    let engine = std::sync::Arc::new(Engine::with_change_budget(
+        crate::ingest::domain::change_budget::ChangeBudget::with_hard_limit(32 * 1024 * 1024),
+    ));
+    engine
+        .create_collection_inner(
+            "docs",
+            crate::shared_kernel::types::schema::CreateCollectionRequest {
+                fields: serde_json::from_value(
+                    serde_json::json!({"p": {"type": "decimal", "precision": 10, "scale": 2}}),
+                )
+                .unwrap(),
+            },
+        )
+        .unwrap();
+
+    let first = request(
+        vec![
+            item("a", "p", FieldValue::String("12.34".into()), None),
+            item("b", "p", FieldValue::String("-0.5".into()), None),
+        ],
+        None,
+    );
+    apply_committed_falls_back_to_owned(&engine, &first, 1);
+    assert_eq!(decimal_at(&engine, "a"), Some(1234));
+    assert_eq!(decimal_at(&engine, "b"), Some(-50));
+
+    let second = request(
+        vec![item("a", "p", FieldValue::String("6.50".into()), None)],
+        None,
+    );
+    apply_committed_falls_back_to_owned(&engine, &second, 2);
+    assert_eq!(decimal_at(&engine, "a"), Some(650));
+    let state = engine.state.read().unwrap();
+    let coll = &state.collections["docs"];
+    match &coll.fields["p"] {
+        FieldIndex::Decimal { index, .. } => assert!(index.exact(1234).is_empty()),
+        _ => unreachable!("p is a decimal field"),
     }
 }

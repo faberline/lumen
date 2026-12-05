@@ -154,6 +154,19 @@ fn apply_value(
             i.insert(id, stored);
             Ok(i.bytes.saturating_sub(before))
         }
+        (
+            FieldIndex::Decimal {
+                index,
+                precision,
+                scale,
+            },
+            v,
+        ) => {
+            let key = crate::index::domain::decimal::parse_decimal_value(v, *precision, *scale)?;
+            let before = index.bytes;
+            index.insert(id, key);
+            Ok(index.bytes.saturating_sub(before))
+        }
         (FieldIndex::Set(s), FieldValue::StringList(elems)) => {
             let mut bytes = 0u64;
             let mut seen = BTreeSet::new();
