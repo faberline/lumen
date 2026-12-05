@@ -19,8 +19,6 @@ pub(in crate::index) struct Int64Index {
 
 impl Int64Index {
     /// Record `value` for `id`. An id that already holds another value moves.
-    // used by the writers in child 3 and the filter in child 4 of #406
-    #[allow(dead_code)]
     pub(in crate::index) fn insert(&mut self, id: u32, value: i64) {
         self.remove(id);
         self.values.entry(value).or_default().insert(id);

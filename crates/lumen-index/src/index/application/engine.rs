@@ -16,6 +16,8 @@ mod duplicates;
 mod empty_list_tests;
 mod idempotency;
 pub mod index;
+#[cfg(test)]
+mod int64_write_tests;
 mod lookup;
 mod number_list_form;
 pub mod raft_dispatch;
