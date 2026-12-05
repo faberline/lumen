@@ -26,6 +26,7 @@ pub mod rebuild_operation;
 pub mod record_ram;
 pub mod schema_validation;
 pub mod set_index;
+pub mod shadow_generation;
 pub mod sortable_f64;
 pub mod storage_error;
 pub mod text_index;

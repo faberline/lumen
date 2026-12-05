@@ -29,6 +29,7 @@ mod restore;
 #[cfg(test)]
 mod seal;
 mod search;
+mod shadow;
 mod state_hold;
 pub(in crate::index) mod stats;
 #[cfg(test)]
@@ -59,6 +60,9 @@ pub struct Engine {
     /// deterministic in tests (no sleeping required to exercise it) and
     /// immune to system clock adjustments.
     prune_accum_tick: AtomicU64,
+    /// #664: open shadow generations, one per collection id. Validation-only.
+    pub(super) shadows:
+        Mutex<BTreeMap<String, crate::index::domain::shadow_generation::ShadowGeneration>>,
     // Release metadata charges only after the live state has dropped.
     pub(super) changes: crate::index::application::admission::record_reservation::EngineChanges,
     pub(crate) layer_maintenance: Arc<crate::persistence::application::capacity::Registry>,
