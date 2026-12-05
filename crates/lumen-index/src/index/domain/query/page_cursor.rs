@@ -48,6 +48,7 @@ pub(in crate::index) fn make_sort_values_cursor(values: &[SortValue], docid: u32
         .map(|value| match value {
             SortValue::Number(bits) => serde_json::json!({"n": bits}),
             SortValue::Keyword(term) => serde_json::json!({"s": term}),
+            SortValue::Int64(v) => serde_json::json!({"i": v}),
         })
         .collect();
     let payload = serde_json::json!({"v": 2, "m": "sortv", "k": keys, "d": docid});
@@ -82,6 +83,9 @@ pub(in crate::index) fn parse_page_cursor(s: &str) -> Option<PageCursor> {
                 .map(|value| {
                     if let Some(bits) = value.get("n").and_then(|n| n.as_u64()) {
                         return Some(SortValue::Number(bits));
+                    }
+                    if let Some(v) = value.get("i").and_then(|i| i.as_i64()) {
+                        return Some(SortValue::Int64(v));
                     }
                     value
                         .get("s")

@@ -17,6 +17,7 @@ mod eval;
 mod exists_duplicated;
 mod float64;
 mod has_child_sort;
+mod int64;
 mod keyword_multi;
 mod offset_sort_guard;
 mod pagination;

@@ -8,9 +8,11 @@ use roaring::RoaringBitmap;
 use crate::index::domain::collection::Collection;
 use crate::index::domain::field_index::FieldIndex;
 use crate::index::domain::keyword_index::KeywordIndex;
+use crate::index::domain::query::int64::int64_range_window;
 use crate::index::domain::sortable_f64::{bound_to_bits, SortableF64};
 use crate::index::domain::storage_error::StorageError;
 use crate::shared_kernel::types::query::{RangeBound, RangeQuery};
+use std::ops::Bound;
 
 pub(super) fn eval_range(coll: &Collection, r: &RangeQuery) -> Result<RoaringBitmap> {
     let fi = coll
@@ -47,7 +49,13 @@ pub(super) fn eval_range(coll: &Collection, r: &RangeQuery) -> Result<RoaringBit
             let (low, high) = keyword_range_bounds(r)?;
             Ok(keyword_range_postings(k, low, high))
         }
-        _ => unreachable!("FieldType capability mapping only permits number and keyword range"),
+        FieldIndex::Int64(i) => match int64_range_window(r)? {
+            Some((lo, hi)) => Ok(i.range(Bound::Included(lo), Bound::Included(hi))),
+            None => Ok(RoaringBitmap::new()),
+        },
+        _ => unreachable!(
+            "FieldType capability mapping only permits number, int64 and keyword range"
+        ),
     }
 }
 

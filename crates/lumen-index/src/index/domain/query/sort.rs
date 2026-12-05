@@ -22,6 +22,7 @@ pub const MAX_SORT_KEYS: usize = 4;
 pub(in crate::index) enum SortValue {
     Number(u64),
     Keyword(String),
+    Int64(i64),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +35,7 @@ pub(in crate::index) struct SortAfter {
 pub(super) enum SortFieldKind {
     Number,
     Keyword,
+    Int64,
 }
 
 pub(super) fn sort_field_kind(
@@ -58,7 +60,10 @@ pub(super) fn sort_field_kind(
     match field {
         FieldIndex::Number(_) => Ok(SortFieldKind::Number),
         FieldIndex::Keyword(_) => Ok(SortFieldKind::Keyword),
-        _ => unreachable!("FieldType capability mapping only permits number and keyword sort"),
+        FieldIndex::Int64(_) => Ok(SortFieldKind::Int64),
+        _ => {
+            unreachable!("FieldType capability mapping only permits number, int64 and keyword sort")
+        }
     }
 }
 
@@ -121,6 +126,7 @@ pub(in crate::index) fn sort_value_at(
     match coll.fields.get(&spec.field) {
         Some(FieldIndex::Number(n)) => Ok(n.number_bits_at(id).map(SortValue::Number)),
         Some(FieldIndex::Keyword(k)) => Ok(k.keyword_at(id).map(SortValue::Keyword)),
+        Some(FieldIndex::Int64(i)) => Ok(i.value_at(id).map(SortValue::Int64)),
         Some(_) => Err(StorageError::UnsupportedSort(format!(
             "field `{}` is not sortable; supported sort fields are number and keyword",
             spec.field
@@ -153,6 +159,7 @@ pub(super) fn compare_sort_value(a: &SortValue, b: &SortValue) -> CmpOrdering {
     match (a, b) {
         (SortValue::Number(a), SortValue::Number(b)) => a.cmp(b),
         (SortValue::Keyword(a), SortValue::Keyword(b)) => a.cmp(b),
+        (SortValue::Int64(a), SortValue::Int64(b)) => a.cmp(b),
         _ => CmpOrdering::Equal,
     }
 }
@@ -195,6 +202,7 @@ pub(in crate::index) fn sort_score(value: &SortValue) -> f32 {
     match value {
         SortValue::Number(bits) => SortableF64::from_bits(*bits).to_f64() as f32,
         SortValue::Keyword(_) => 1.0,
+        SortValue::Int64(v) => *v as f32,
     }
 }
 
