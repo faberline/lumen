@@ -23,6 +23,7 @@ pub(in crate::index) enum SortValue {
     Number(u64),
     Keyword(String),
     Int64(i64),
+    Decimal(i128),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +37,7 @@ pub(super) enum SortFieldKind {
     Number,
     Keyword,
     Int64,
+    Decimal,
 }
 
 pub(super) fn sort_field_kind(
@@ -61,8 +63,11 @@ pub(super) fn sort_field_kind(
         FieldIndex::Number(_) => Ok(SortFieldKind::Number),
         FieldIndex::Keyword(_) => Ok(SortFieldKind::Keyword),
         FieldIndex::Int64(_) => Ok(SortFieldKind::Int64),
+        FieldIndex::Decimal { .. } => Ok(SortFieldKind::Decimal),
         _ => {
-            unreachable!("FieldType capability mapping only permits number, int64 and keyword sort")
+            unreachable!(
+                "FieldType capability mapping only permits number, int64, decimal and keyword sort"
+            )
         }
     }
 }
@@ -127,6 +132,7 @@ pub(in crate::index) fn sort_value_at(
         Some(FieldIndex::Number(n)) => Ok(n.number_bits_at(id).map(SortValue::Number)),
         Some(FieldIndex::Keyword(k)) => Ok(k.keyword_at(id).map(SortValue::Keyword)),
         Some(FieldIndex::Int64(i)) => Ok(i.value_at(id).map(SortValue::Int64)),
+        Some(FieldIndex::Decimal { index, .. }) => Ok(index.key_at(id).map(SortValue::Decimal)),
         Some(_) => Err(StorageError::UnsupportedSort(format!(
             "field `{}` is not sortable; supported sort fields are number and keyword",
             spec.field
@@ -160,6 +166,7 @@ pub(super) fn compare_sort_value(a: &SortValue, b: &SortValue) -> CmpOrdering {
         (SortValue::Number(a), SortValue::Number(b)) => a.cmp(b),
         (SortValue::Keyword(a), SortValue::Keyword(b)) => a.cmp(b),
         (SortValue::Int64(a), SortValue::Int64(b)) => a.cmp(b),
+        (SortValue::Decimal(a), SortValue::Decimal(b)) => a.cmp(b),
         _ => CmpOrdering::Equal,
     }
 }
@@ -203,6 +210,7 @@ pub(in crate::index) fn sort_score(value: &SortValue) -> f32 {
         SortValue::Number(bits) => SortableF64::from_bits(*bits).to_f64() as f32,
         SortValue::Keyword(_) => 1.0,
         SortValue::Int64(v) => *v as f32,
+        SortValue::Decimal(v) => *v as f32,
     }
 }
 

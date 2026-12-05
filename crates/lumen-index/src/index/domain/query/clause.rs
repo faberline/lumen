@@ -8,6 +8,7 @@ use crate::index::domain::analysis::tokenize;
 use crate::index::domain::collection::Collection;
 use crate::index::domain::field_index::FieldIndex;
 use crate::index::domain::hash_index::parse_hash;
+use crate::index::domain::query::decimal::{decimal_in_range, decimal_term_key};
 use crate::index::domain::query::int64::{int64_in_range, int64_term_value};
 use crate::index::domain::query::knn::eval_hamming;
 use crate::index::domain::query::prepared_match::match_doc_score;
@@ -48,6 +49,14 @@ pub(super) fn clause_matches(coll: &Collection, node: &QueryNode, id: u32) -> Re
                     Some(x) => i.value_at(id) == Some(x),
                     None => false,
                 },
+                (
+                    FieldIndex::Decimal {
+                        index,
+                        precision,
+                        scale,
+                    },
+                    v,
+                ) => index.key_at(id) == Some(decimal_term_key(v, *precision, *scale)?),
                 (FieldIndex::Set(s), FieldValue::String(el)) => s.set_contains(id, el),
                 _ => bail!("term query type mismatch on field `{}`", t.field),
             };
@@ -73,6 +82,18 @@ pub(super) fn clause_matches(coll: &Collection, node: &QueryNode, id: u32) -> Re
                         if let Some(x) = int64_term_value(&t.field, v)? {
                             hit |= i.value_at(id) == Some(x);
                         }
+                    }
+                    hit
+                }
+                FieldIndex::Decimal {
+                    index,
+                    precision,
+                    scale,
+                } => {
+                    // Every value is parsed, so a bad value is refused even after a hit.
+                    let mut hit = false;
+                    for v in &t.values {
+                        hit |= index.key_at(id) == Some(decimal_term_key(v, *precision, *scale)?);
                     }
                     hit
                 }
@@ -109,6 +130,14 @@ pub(super) fn clause_matches(coll: &Collection, node: &QueryNode, id: u32) -> Re
                 },
                 FieldIndex::Int64(i) => match i.value_at(id) {
                     Some(v) if int64_in_range(v, r)? => Some(1.0),
+                    _ => None,
+                },
+                FieldIndex::Decimal {
+                    index,
+                    precision,
+                    scale,
+                } => match index.key_at(id) {
+                    Some(key) if decimal_in_range(key, r, *precision, *scale)? => Some(1.0),
                     _ => None,
                 },
                 _ => bail!(
