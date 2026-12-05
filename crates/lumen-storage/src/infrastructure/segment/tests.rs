@@ -58,6 +58,8 @@ mod framing;
 
 mod hash_vector;
 
+mod int64;
+
 mod keyword_set;
 
 mod number;
