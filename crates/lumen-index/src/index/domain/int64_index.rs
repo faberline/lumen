@@ -47,15 +47,11 @@ impl Int64Index {
     }
 
     /// The docs whose value is exactly `value`.
-    // used by the writers in child 3 and the filter in child 4 of #406
-    #[allow(dead_code)]
     pub(in crate::index) fn exact(&self, value: i64) -> RoaringBitmap {
         self.values.get(&value).cloned().unwrap_or_default()
     }
 
     /// The docs whose value lies between `low` and `high`.
-    // used by the writers in child 3 and the filter in child 4 of #406
-    #[allow(dead_code)]
     pub(in crate::index) fn range(&self, low: Bound<i64>, high: Bound<i64>) -> RoaringBitmap {
         // BTreeMap::range panics on an inverted or equal-excluded pair of bounds.
         if bounds_are_empty(&low, &high) {
@@ -66,6 +62,17 @@ impl Int64Index {
             result |= bitmap;
         }
         result
+    }
+
+    /// The number of docs whose value lies between `low` and `high`, without building a bitmap.
+    pub(in crate::index) fn range_len(&self, low: Bound<i64>, high: Bound<i64>) -> u64 {
+        if bounds_are_empty(&low, &high) {
+            return 0;
+        }
+        self.values
+            .range((low, high))
+            .map(|(_, bitmap)| bitmap.len())
+            .sum()
     }
 
     /// Every `(value, id)` pair in value order. Descending reverses the values, not the ids.
@@ -228,6 +235,18 @@ mod tests {
                 (i64::MAX, 2),
             ]
         );
+    }
+
+    #[test]
+    fn range_len_counts_docs_without_building_a_bitmap() {
+        let mut index = Int64Index::default();
+        index.insert(1, 1);
+        index.insert(2, 1);
+        index.insert(3, 5);
+
+        assert_eq!(index.range_len(Bound::Included(1), Bound::Included(5)), 3);
+        assert_eq!(index.range_len(Bound::Excluded(1), Bound::Unbounded), 1);
+        assert_eq!(index.range_len(Bound::Included(5), Bound::Included(1)), 0);
     }
 
     #[test]

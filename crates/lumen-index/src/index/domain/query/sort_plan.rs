@@ -70,6 +70,7 @@ fn cursor_value_matches_kind(value: &SortValue, kind: SortFieldKind) -> bool {
         (value, kind),
         (SortValue::Number(_), SortFieldKind::Number)
             | (SortValue::Keyword(_), SortFieldKind::Keyword)
+            | (SortValue::Int64(_), SortFieldKind::Int64)
     )
 }
 
@@ -198,6 +199,26 @@ pub(super) fn try_generic_sort_plan(
                 }
             }
         }
+        Some(FieldIndex::Int64(i)) => match first.order {
+            SortOrder::Asc => {
+                for docs in i.values.values() {
+                    if !visit_sorted_bucket(
+                        coll, req, sort, docs, sort_after, &mut page, &mut total,
+                    )? {
+                        break;
+                    }
+                }
+            }
+            SortOrder::Desc => {
+                for docs in i.values.values().rev() {
+                    if !visit_sorted_bucket(
+                        coll, req, sort, docs, sort_after, &mut page, &mut total,
+                    )? {
+                        break;
+                    }
+                }
+            }
+        },
         Some(FieldIndex::Keyword(k)) => {
             let terms = k.live_terms();
             match first.order {
