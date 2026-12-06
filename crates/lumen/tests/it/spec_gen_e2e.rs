@@ -556,7 +556,9 @@ fn retry_class_get_and_query_are_safe_read_and_writes_are_non_retryable() {
         let class = class.as_deref().unwrap_or("");
         match method.as_str() {
             "GET" | "QUERY" => assert_eq!(class, "safe-read", "{method} {path}"),
-            "POST" | "PUT" | "DELETE" => assert_eq!(class, "non-retryable", "{method} {path}"),
+            "POST" | "PUT" | "DELETE" if path != "/collections/{collection_id}/index" => {
+                assert_eq!(class, "non-retryable", "{method} {path}")
+            }
             _ => {}
         }
     }
@@ -575,19 +577,32 @@ fn retry_class_get_and_query_are_safe_read_and_writes_are_non_retryable() {
 }
 
 #[test]
-fn retry_class_never_marks_a_post_safe_read_or_idempotency_key_yet() {
+fn retry_class_marks_only_the_index_route_idempotency_key() {
     let ops = retry_class_of_each_operation();
+    const INDEX_PATH: &str = "/collections/{collection_id}/index";
     for (method, path, class) in &ops {
         let class = class.as_deref().unwrap_or("");
         assert!(
             !(method == "POST" && class == "safe-read"),
             "POST {path} must never be safe-read: a write is not safe by its method"
         );
-        assert_ne!(
-            class, "idempotency-key",
-            "{method} {path}: no route has a landed idempotency key until #64 and #65"
-        );
+        if method == "POST" && path == INDEX_PATH {
+            assert_eq!(class, "idempotency-key", "{method} {path}");
+        } else {
+            assert_ne!(
+                class, "idempotency-key",
+                "{method} {path}: only the index route reads the Idempotency-Key header (#537)"
+            );
+        }
     }
+    assert!(
+        ops.contains(&(
+            "POST".into(),
+            INDEX_PATH.into(),
+            Some("idempotency-key".to_string())
+        )),
+        "POST {INDEX_PATH} must be idempotency-key"
+    );
 }
 
 #[test]
@@ -602,6 +617,10 @@ fn retry_class_snapshot_in_clients_openapi_matches() {
     assert_eq!(
         committed["paths"]["/collections/{collection_id}/stats"]["get"]["x-retry-class"],
         "safe-read"
+    );
+    assert_eq!(
+        committed["paths"]["/collections/{collection_id}/index"]["post"]["x-retry-class"],
+        "idempotency-key"
     );
 }
 
