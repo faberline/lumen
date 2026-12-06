@@ -799,6 +799,7 @@ struct RetryScenario {
     keyed: bool,
     expect_ok: bool,
     hits: usize,
+    keyed_hits: usize,
 }
 
 const RETRY_SCENARIOS: [RetryScenario; 5] = [
@@ -809,6 +810,7 @@ const RETRY_SCENARIOS: [RetryScenario; 5] = [
         keyed: false,
         expect_ok: true,
         hits: 3,
+        keyed_hits: 0,
     },
     RetryScenario {
         name: "read_exhausted",
@@ -817,14 +819,17 @@ const RETRY_SCENARIOS: [RetryScenario; 5] = [
         keyed: false,
         expect_ok: false,
         hits: 3,
+        keyed_hits: 0,
     },
+    // core v0.6.3 creates a default Idempotency-Key, so the write is retried (lumen#538)
     RetryScenario {
         name: "unkeyed_write",
         operation: "write",
         script: &[503, 503],
         keyed: false,
-        expect_ok: false,
-        hits: 1,
+        expect_ok: true,
+        hits: 3,
+        keyed_hits: 3,
     },
     RetryScenario {
         name: "keyed_write",
@@ -833,6 +838,7 @@ const RETRY_SCENARIOS: [RetryScenario; 5] = [
         keyed: true,
         expect_ok: true,
         hits: 3,
+        keyed_hits: 3,
     },
     RetryScenario {
         name: "mutate",
@@ -841,6 +847,7 @@ const RETRY_SCENARIOS: [RetryScenario; 5] = [
         keyed: true,
         expect_ok: false,
         hits: 1,
+        keyed_hits: 1,
     },
 ];
 
@@ -852,7 +859,7 @@ async function main() {
   const baseUrl = process.argv[2];
   const scenario = process.argv[3];
   const keyed = scenario === "keyed_write" || scenario === "mutate";
-  const expectOk = scenario === "read" || scenario === "keyed_write";
+  const expectOk = scenario === "read" || scenario === "unkeyed_write" || scenario === "keyed_write";
   const config: any = { baseUrl, retry: { maxAttempts: 3, delayMs: () => 0 } };
   if (keyed) {
     config.headers = { "Idempotency-Key": "k1" };
@@ -938,10 +945,9 @@ async fn generated_typescript_client_retries_by_retry_class() {
             "TypeScript {}: hits",
             scenario.name
         );
-        let keyed = if scenario.keyed { scenario.hits } else { 0 };
         assert_eq!(
             mock.keyed(),
-            keyed,
+            scenario.keyed_hits,
             "TypeScript {}: keyed hits",
             scenario.name
         );
@@ -1003,8 +1009,12 @@ if ok != {expect}:
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(mock.hits(), scenario.hits, "Python {}: hits", scenario.name);
-        let keyed = if scenario.keyed { scenario.hits } else { 0 };
-        assert_eq!(mock.keyed(), keyed, "Python {}: keyed hits", scenario.name);
+        assert_eq!(
+            mock.keyed(),
+            scenario.keyed_hits,
+            "Python {}: keyed hits",
+            scenario.name
+        );
         mock.shutdown().await;
     }
     let _ = fs::remove_dir_all(&dir);
@@ -1022,6 +1032,7 @@ serde_json = "1"
 "#;
 
 /// The Rust client has no per-call header, so no keyed write is run here (see issue #533).
+/// The scenario unkeyed_write runs because core v0.6.3 creates a default key.
 const RETRY_RUST_MAIN: &str = r#"
 mod client;
 mod models;
@@ -1053,7 +1064,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let expect_ok = scenario == "read";
+    let expect_ok = scenario == "read" || scenario == "unkeyed_write";
     if ok != expect_ok {
         eprintln!("scenario {scenario}: ok={ok}, expected {expect_ok}");
         std::process::exit(1);
@@ -1102,6 +1113,13 @@ async fn generated_rust_client_retries_by_retry_class() {
             String::from_utf8_lossy(&run.stderr)
         );
         assert_eq!(mock.hits(), scenario.hits, "Rust {}: hits", scenario.name);
+        if scenario.name == "unkeyed_write" {
+            assert_eq!(
+                mock.keyed(),
+                scenario.keyed_hits,
+                "Rust unkeyed_write: keyed hits"
+            );
+        }
         mock.shutdown().await;
     }
     let _ = fs::remove_dir_all(&dir);

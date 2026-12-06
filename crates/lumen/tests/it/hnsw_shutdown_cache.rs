@@ -51,6 +51,23 @@ fn query(process: &LumenProcess, x: f32) -> Value {
     response.body["hits"].clone()
 }
 
+fn query_all(process: &LumenProcess, x: f32) -> Vec<Value> {
+    let response = process.post_json(
+        "/collections/graph-cache/search",
+        &json!({
+            "query": {"knn": {"field": "v", "vector": [x, 1.0, 2.0], "k": 256}}, "limit": 256
+        }),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+    response.body["hits"].as_array().unwrap().clone()
+}
+
+fn exact_scores(x: f32) -> std::collections::BTreeMap<String, f64> {
+    (0..256)
+        .map(|i| (format!("row-{i}"), -((i as f64 - x as f64).abs())))
+        .collect()
+}
+
 fn cache_before_docker_stop_edge(process: &mut LumenProcess) {
     let deadline = Instant::now() + Duration::from_secs(10);
     process.send_sigterm();
@@ -218,7 +235,6 @@ fn corrupt_optional_graph_falls_back_to_authoritative_checkpoint() {
     let root = tempfile::tempdir().unwrap();
     let mut live = start(root.path());
     seed(&live);
-    let expected = query(&live, 64.0);
     cache_before_docker_stop_edge(&mut live);
     let graphs = cache_graphs(root.path());
     assert!(!graphs.is_empty());
@@ -230,11 +246,23 @@ fn corrupt_optional_graph_falls_back_to_authoritative_checkpoint() {
         !recovered.logs().contains("HNSW graph cache loaded"),
         "corrupt bytes cannot be accepted"
     );
-    assert_eq!(
-        query(&recovered, 64.0),
-        expected,
-        "cache damage must not lose durable data"
-    );
+    let hits = query_all(&recovered, 64.0);
+    let ids: std::collections::BTreeSet<&str> = hits
+        .iter()
+        .map(|hit| hit["external_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 256, "cache damage must not lose durable data");
+    let exact = exact_scores(64.0);
+    for hit in &hits {
+        let id = hit["external_id"].as_str().unwrap();
+        let got = hit["score"].as_f64().unwrap();
+        let want = exact[id];
+        assert!(
+            (got - want).abs() < 1e-4,
+            "{id}: score {got} differs from exact {want}"
+        );
+    }
+    assert_eq!(hits[0]["external_id"], "row-64");
 }
 
 #[test]
