@@ -31,9 +31,9 @@ fn refuses_scoring_without_a_query_until_the_engine_runs_it() {
 }
 
 #[test]
-fn refuses_filter_without_a_query_until_the_engine_runs_it() {
-    let refusal = scoring_filter_refusal(false, false, true).unwrap();
-    assert_eq!(refusal.0, "scoring_filter_not_supported");
+fn accepts_filter_alone_since_the_engine_runs_it() {
+    // faberline/lumen#495: a filter without a query is the whole query.
+    assert!(scoring_filter_refusal(false, false, true).is_none());
 }
 
 #[test]
