@@ -31,7 +31,9 @@ use jsonwebtoken::{encode, EncodingKey, Header};
 use serde_json::json;
 
 use lumen::api::{router, AppState};
-use lumen::auth::{AuthConfig, LumenVerifier, ADMIN_RESOURCE, AUDIENCE};
+use lumen::auth::{
+    AuthConfig, LumenVerifier, ADMIN_RESOURCE, AUDIENCE, RUNTIMES_RESOURCE, RUNTIME_VERB,
+};
 use lumen::storage::Engine;
 use service_auth::k8s::{
     AccessReviewOutcome, CachePolicy, DelegatedAuthConfig, DelegatedAuthenticator,
@@ -87,11 +89,18 @@ impl Cluster {
     }
 
     fn grant_admin(&self, user: &str) {
-        self.grants.lock().expect("grants").insert((
+        let mut grants = self.grants.lock().expect("grants");
+        grants.insert((
             user.to_string(),
             ADMIN_RESOURCE.to_string(),
             None,
             "delete".to_string(),
+        ));
+        grants.insert((
+            user.to_string(),
+            RUNTIMES_RESOURCE.to_string(),
+            Some("lumen".to_string()),
+            RUNTIME_VERB.to_string(),
         ));
     }
 
