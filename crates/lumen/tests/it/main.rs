@@ -138,6 +138,7 @@ mod search_all_e2e;
 mod search_page_bounds_e2e;
 mod search_query_optional;
 mod search_responsiveness_e2e;
+mod search_scoring_filter_e2e;
 mod segment_backpressure_metric;
 mod segment_checkpoint_vector_sidecar;
 mod segment_startup_replay_budget;

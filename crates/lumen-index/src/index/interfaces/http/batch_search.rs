@@ -13,7 +13,7 @@ use crate::app::http::{
     app_state::AppState,
     guards::{enforce_read_consistency, read_consistency_from},
 };
-use crate::index::interfaces::http::search::run_local_search;
+use crate::index::interfaces::http::search::{run_local_search, scoring_filter_refusal};
 use crate::index::interfaces::http::AUTHORIZATION_CONCURRENCY;
 use crate::shared_kernel::types::search::{
     BatchSearchRequest, BatchSearchResponse, BatchSearchResult, MAX_BATCH_SEARCH_SIZE,
@@ -87,6 +87,18 @@ pub(super) async fn batch_search_core(
             async move {
                 if let Err(e) = auth.ensure(&item.collection, Role::Read).await {
                     return batch_search_auth_error(e);
+                }
+                // `scoring` and `filter` are refused per item, as on the
+                // single-collection route; the engine does not run them yet.
+                if let Some((code, message)) = scoring_filter_refusal(
+                    item.request.query.is_some(),
+                    item.request.scoring.is_some(),
+                    item.request.filter.is_some(),
+                ) {
+                    return BatchSearchResult::Error {
+                        code: code.to_string(),
+                        message,
+                    };
                 }
                 let result = if let Some(router) = &state.routed {
                     router
