@@ -40,7 +40,7 @@ pub use crate::application::member_rollout::RolloutPartitions;
 
 const APP: &str = "lumen";
 
-const MANAGER: &str = "lumen-operator";
+pub(crate) const MANAGER: &str = "lumen-operator";
 
 const API_VERSION: &str = "lumen.dev/v1alpha1";
 

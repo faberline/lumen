@@ -15,6 +15,7 @@ pub mod access;
 pub mod auth_migration;
 pub mod member_versions;
 pub mod reshard_status;
+pub mod retention;
 pub mod runtime;
 pub mod serving;
 pub mod status;
