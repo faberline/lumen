@@ -1276,7 +1276,7 @@
           }
         },
         "deprecated": true,
-        "x-retry-class": "non-retryable"
+        "x-retry-class": "idempotency-key"
       }
     },
     "/collections/{collection_id}/index/{external_id}": {
