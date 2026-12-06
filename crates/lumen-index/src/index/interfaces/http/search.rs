@@ -30,7 +30,7 @@ use crate::index::interfaces::http::query_method::collection_id_query_dispatch;
     request_body = SearchRequest,
     responses(
         (status = 200, description = "Search hits", body = SearchResponse),
-        (status = 400, description = "Invalid request: pagination out of range, or scoring or filter set (not supported yet)", body = ApiError)
+        (status = 400, description = "Invalid request: pagination out of range, scoring set, or filter with query (not supported yet)", body = ApiError)
     )
 )]
 pub(crate) async fn search(
@@ -83,6 +83,11 @@ pub(super) fn scoring_filter_refusal(
     has_filter: bool,
 ) -> Option<(&'static str, String)> {
     if !has_scoring && !has_filter {
+        return None;
+    }
+    // faberline/lumen#495: a filter without a query and without scoring is
+    // the whole query, and the engine runs it.
+    if !query_present && !has_scoring {
         return None;
     }
     let clause = match (has_scoring, has_filter) {
