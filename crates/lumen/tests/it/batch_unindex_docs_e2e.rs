@@ -16,7 +16,9 @@ use serde_json::{json, Value};
 
 use lumen::aof::{replay_aof_into, AofWriter};
 use lumen::api::{router, AppState, CheckpointSink};
-use lumen::auth::{AuthConfig, LumenVerifier, COLLECTIONS_RESOURCE};
+use lumen::auth::{
+    AuthConfig, LumenVerifier, COLLECTIONS_RESOURCE, RUNTIMES_RESOURCE, RUNTIME_VERB,
+};
 use lumen::coordinator::{SharedAof, WriteCoordinator};
 use lumen::segment_rdb::SegmentRdbStore;
 use lumen::storage::Engine;
@@ -121,6 +123,24 @@ impl AuthzOracle {
                     COLLECTIONS_RESOURCE.to_string(),
                     Some(COLLECTION.to_string()),
                     "get".to_string(),
+                ),
+                (
+                    ADMIN.to_string(),
+                    RUNTIMES_RESOURCE.to_string(),
+                    Some("lumen".to_string()),
+                    RUNTIME_VERB.to_string(),
+                ),
+                (
+                    WRITER.to_string(),
+                    RUNTIMES_RESOURCE.to_string(),
+                    Some("lumen".to_string()),
+                    RUNTIME_VERB.to_string(),
+                ),
+                (
+                    READER.to_string(),
+                    RUNTIMES_RESOURCE.to_string(),
+                    Some("lumen".to_string()),
+                    RUNTIME_VERB.to_string(),
                 ),
             ]),
         }

@@ -49,7 +49,10 @@ use axum_test::TestServer;
 use serde_json::{json, Value};
 
 use lumen::api::{router, AppState};
-use lumen::auth::{AuthConfig, LumenVerifier, ADMIN_RESOURCE, COLLECTIONS_RESOURCE};
+use lumen::auth::{
+    AuthConfig, LumenVerifier, ADMIN_RESOURCE, COLLECTIONS_RESOURCE, RUNTIMES_RESOURCE,
+    RUNTIME_VERB,
+};
 use lumen::storage::Engine;
 use service_auth::k8s::{
     AccessReviewOutcome, ResourceAttributes, ReviewBackend, ReviewError, ReviewedIdentity,
@@ -98,6 +101,9 @@ impl Cluster {
         cluster.grant(ADMIN, ADMIN_RESOURCE, None, "delete");
         cluster.grant(WRITER, COLLECTIONS_RESOURCE, Some(COLLECTION), "update");
         cluster.grant(READER, COLLECTIONS_RESOURCE, Some(COLLECTION), "get");
+        cluster.grant(ADMIN, RUNTIMES_RESOURCE, Some("lumen"), RUNTIME_VERB);
+        cluster.grant(WRITER, RUNTIMES_RESOURCE, Some("lumen"), RUNTIME_VERB);
+        cluster.grant(READER, RUNTIMES_RESOURCE, Some("lumen"), RUNTIME_VERB);
         cluster
     }
 
