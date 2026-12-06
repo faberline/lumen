@@ -6,7 +6,8 @@ use crate::domain::lumen_spec::access::{AccessSpec, ServiceAccountSubject};
 use crate::domain::lumen_spec::serving::{AuthMode, LogFormat, ServingSpec};
 use crate::domain::lumen_spec::topology::{ReshardPolicy, ShardMapSpec};
 use crate::domain::lumen_spec::{
-    EnvEntry, KeyRef, LumenSpec, PlacementSpec, MAX_BODY_LIMIT_BYTES, MIN_BODY_LIMIT_BYTES,
+    EnvEntry, KeyRef, LumenSpec, PlacementProvider, PlacementSpec, MAX_BODY_LIMIT_BYTES,
+    MIN_BODY_LIMIT_BYTES,
 };
 
 fn test_spec() -> LumenSpec {
@@ -532,4 +533,56 @@ fn validate_rejects_machine_type_in_zones() {
         err.contains("placement.zones"),
         "error message should name placement.zones: {err}"
     );
+}
+
+#[test]
+fn placement_without_provider_is_catalog() {
+    let bare: PlacementSpec = serde_json::from_value(json!({})).expect("parse");
+    assert_eq!(bare.provider, PlacementProvider::Catalog);
+    let with_selector: PlacementSpec =
+        serde_json::from_value(json!({"nodeSelector": {"a": "b"}})).expect("parse");
+    assert_eq!(with_selector.provider, PlacementProvider::Catalog);
+}
+
+#[test]
+fn placement_provider_kubernetes_round_trips() {
+    let parsed: PlacementSpec =
+        serde_json::from_value(json!({"provider": "Kubernetes"})).expect("parse");
+    assert_eq!(parsed.provider, PlacementProvider::Kubernetes);
+    let value = serde_json::to_value(&parsed).expect("serialize");
+    assert_eq!(value["provider"], json!("Kubernetes"));
+    let default_value = serde_json::to_value(PlacementSpec::default()).expect("serialize");
+    assert!(default_value.get("provider").is_none(), "{default_value}");
+}
+
+#[test]
+fn placement_provider_unknown_value_is_refused() {
+    let parsed = serde_json::from_value::<PlacementSpec>(json!({"provider": "Aws"}));
+    assert!(parsed.is_err());
+}
+
+#[test]
+fn kubernetes_provider_refuses_non_default_machine_type() {
+    let mut spec = test_spec();
+    spec.placement.provider = PlacementProvider::Kubernetes;
+    spec.placement.initial_machine_type = "n2-standard-4".into();
+    let err = spec.validate().expect_err("expected error");
+    assert!(
+        err.contains("placement.provider Kubernetes"),
+        "error message should name placement.provider Kubernetes: {err}"
+    );
+    // Negative control: the same machine type is fine on the Catalog path.
+    spec.placement.provider = PlacementProvider::Catalog;
+    assert!(spec.validate().is_ok());
+}
+
+#[test]
+fn kubernetes_provider_with_default_machine_type_is_valid() {
+    let mut spec = test_spec();
+    spec.placement.provider = PlacementProvider::Kubernetes;
+    spec.placement.node_selector = BTreeMap::from([(
+        "cloud.google.com/gke-nodepool".to_string(),
+        "lumen-ssd".to_string(),
+    )]);
+    assert!(spec.validate().is_ok());
 }

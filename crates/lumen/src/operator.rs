@@ -35,8 +35,8 @@ pub mod crd {
         ReshardPhase, ReshardPolicy, ReshardWorkflowSpec, ShardMapSpec,
     };
     pub use crate::operator::domain::lumen_spec::{
-        AdmissionSpec, LocalObjectReference, Lumen, LumenSpec, PlacementSpec, Toleration,
-        MAX_BODY_LIMIT_BYTES, MIN_BODY_LIMIT_BYTES,
+        AdmissionSpec, LocalObjectReference, Lumen, LumenSpec, PlacementProvider, PlacementSpec,
+        Toleration, MAX_BODY_LIMIT_BYTES, MIN_BODY_LIMIT_BYTES,
     };
 }
 #[cfg(feature = "operator")]

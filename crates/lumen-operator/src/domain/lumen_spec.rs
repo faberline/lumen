@@ -311,6 +311,26 @@ pub struct AdmissionSpec {
     pub max_keys: Option<u32>,
 }
 
+/// Who decides the node placement of the serving pods. Absent in a manifest
+/// means `Catalog`, so existing manifests keep the capacity-catalog path.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+pub enum PlacementProvider {
+    /// The capacity catalog picks the machine type from `initialMachineType`
+    /// (the legacy path).
+    #[default]
+    Catalog,
+    /// Kubernetes places the pods from `nodeSelector`, `tolerations` and
+    /// `zones`; `initialMachineType` must stay at its default.
+    Kubernetes,
+}
+
+impl PlacementProvider {
+    /// True for the default, which is not serialized.
+    pub fn is_catalog(&self) -> bool {
+        matches!(self, PlacementProvider::Catalog)
+    }
+}
+
 /// Where the serving pods are allowed to run.
 ///
 /// Deliberately narrower than Kubernetes' `affinity`: `nodeSelector` and
@@ -353,6 +373,10 @@ pub struct PlacementSpec {
     /// Empty means unconstrained zone placement.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zones: Vec<String>,
+
+    /// Who decides the placement. Absent means `Catalog`.
+    #[serde(default, skip_serializing_if = "PlacementProvider::is_catalog")]
+    pub provider: PlacementProvider,
 }
 
 impl Default for PlacementSpec {
@@ -362,6 +386,7 @@ impl Default for PlacementSpec {
             node_selector: BTreeMap::new(),
             tolerations: Vec::new(),
             zones: Vec::new(),
+            provider: PlacementProvider::Catalog,
         }
     }
 }
