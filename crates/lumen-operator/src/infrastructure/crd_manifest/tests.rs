@@ -157,3 +157,25 @@ fn the_fleet_crd_declares_the_rollout_policy() {
     assert!(yaml.contains("paused"), "{yaml}");
     assert!(yaml.contains("minimum: 1"), "{yaml}");
 }
+
+/// The placement provider is an optional enum with the two values, so an old
+/// manifest without it stays valid and a typo is refused by the API server.
+#[test]
+fn the_lumen_crd_offers_the_placement_provider_enum() {
+    let yaml = lumen_crd_yaml();
+    let doc: serde_json::Value = serde_yaml::from_str(&yaml).expect("CRD yaml parses");
+    let placement = &doc["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]
+        ["properties"]["placement"]["properties"];
+    assert_eq!(
+        placement["provider"]["enum"],
+        serde_json::json!(["Catalog", "Kubernetes"]),
+        "{yaml}"
+    );
+    let required = doc["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]
+        ["properties"]["placement"]["required"]
+        .clone();
+    assert!(
+        required.is_null() || !required.as_array().unwrap().iter().any(|v| v == "provider"),
+        "provider must be optional: {required}"
+    );
+}
