@@ -298,6 +298,12 @@ spec:
                       `{ "cloud.google.com/gke-nodepool": "lumen-ssd" }`. Empty means the
                       scheduler picks from every node, as before.
                     type: object
+                  provider:
+                    description: Who decides the placement. Absent means `Catalog`.
+                    enum:
+                    - Catalog
+                    - Kubernetes
+                    type: string
                   tolerations:
                     description: |-
                       Taint tolerations for the serving pods, so a dedicated node pool can
@@ -1261,6 +1267,12 @@ spec:
                           `{ "cloud.google.com/gke-nodepool": "lumen-ssd" }`. Empty means the
                           scheduler picks from every node, as before.
                         type: object
+                      provider:
+                        description: Who decides the placement. Absent means `Catalog`.
+                        enum:
+                        - Catalog
+                        - Kubernetes
+                        type: string
                       tolerations:
                         description: |-
                           Taint tolerations for the serving pods, so a dedicated node pool can

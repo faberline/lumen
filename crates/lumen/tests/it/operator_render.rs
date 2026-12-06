@@ -1396,6 +1396,7 @@ fn placement_names_a_node_pool_without_replacing_the_anti_affinity() {
             toleration_seconds: None,
         }],
         zones: Vec::new(),
+        ..Default::default()
     };
     let objs = render(&lumen("search", spec)).expect("render");
     let pod = &serving(&objs, "search")["spec"]["template"]["spec"];
