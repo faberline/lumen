@@ -441,3 +441,98 @@ fn stale_copy_of_the_same_operation_cannot_undo_a_cancel() {
         .begin("coll_c", "op_b")
         .expect("a later begin is allowed after the cancel");
 }
+
+fn keyword_spec() -> crate::shared_kernel::types::schema::FieldSpec {
+    use crate::shared_kernel::types::schema::{FieldSpec, FieldType};
+    FieldSpec {
+        field_type: FieldType::Keyword,
+        analyzer: None,
+        multi: None,
+        dim: None,
+        metric: None,
+        backend: None,
+        quantize: None,
+        precision: None,
+        scale: None,
+        facetable: false,
+    }
+}
+
+fn schema_with_fields(
+    first: &str,
+    second: &str,
+) -> BTreeMap<String, crate::shared_kernel::types::schema::FieldSpec> {
+    BTreeMap::from([
+        (first.to_string(), keyword_spec()),
+        (second.to_string(), keyword_spec()),
+    ])
+}
+
+#[test]
+fn shadow_target_and_revision_survive_a_reload() {
+    let temp = TempDir::new().expect("tempdir");
+    let schema = schema_with_fields("email", "note");
+    {
+        let store = RebuildOperationStore::new(temp.path());
+        let mut op = store.begin("coll_sh", "op_1").expect("begin");
+        store
+            .record_shadow(&mut op, schema.clone(), 7)
+            .expect("record shadow");
+        assert_eq!(op.shadow_revision, Some(7));
+        assert_eq!(op.shadow_target_schema.as_ref(), Some(&schema));
+    }
+    let store = RebuildOperationStore::new(temp.path());
+    let op = store
+        .load("coll_sh")
+        .expect("load")
+        .expect("operation exists");
+    assert_eq!(op.shadow_revision, Some(7));
+    assert_eq!(op.shadow_target_schema, Some(schema));
+}
+
+#[test]
+fn a_record_without_the_shadow_fields_still_loads() {
+    let temp = TempDir::new().expect("tempdir");
+    std::fs::create_dir_all(temp.path()).expect("create base dir");
+    let store = RebuildOperationStore::new(temp.path());
+    std::fs::write(
+        store.record_path("coll_old"),
+        r#"{"collection":"coll_old","operation_id":"op_old","phase":"pending","chunks_applied":0,"docs_applied":0,"writes_to_active_only":false}"#,
+    )
+    .expect("write record of today's format");
+    let op = store
+        .load("coll_old")
+        .expect("load")
+        .expect("operation exists");
+    assert_eq!(op.shadow_target_schema, None);
+    assert_eq!(op.shadow_revision, None);
+}
+
+#[test]
+fn stale_handle_cannot_record_a_shadow_over_a_newer_operation() {
+    let temp = TempDir::new().expect("tempdir");
+    let store = RebuildOperationStore::new(temp.path());
+    let mut op_a = store.begin("coll_sr", "op_a").expect("begin a");
+    store.cancel(&mut op_a).expect("cancel a");
+    // A copy of op_a taken before op_b begins.
+    let mut stale_a = op_a.clone();
+    let op_b = store.begin("coll_sr", "op_b").expect("begin b");
+    assert_eq!(op_b.phase, RebuildPhase::Pending);
+    let bytes_before = std::fs::read(store.record_path("coll_sr")).expect("record bytes");
+
+    match store.record_shadow(&mut stale_a, schema_with_fields("email", "note"), 3) {
+        Err(RebuildStoreError::Conflict {
+            active_operation_id,
+            ..
+        }) => assert_eq!(active_operation_id, "op_b"),
+        other => panic!("stale handle must get Conflict, got {other:?}"),
+    }
+    assert_eq!(stale_a.shadow_revision, None);
+    assert_eq!(
+        std::fs::read(store.record_path("coll_sr")).expect("record bytes"),
+        bytes_before
+    );
+    let on_disk = store.load("coll_sr").unwrap().unwrap();
+    assert_eq!(on_disk.operation_id, "op_b");
+    assert_eq!(on_disk.shadow_revision, None);
+}
