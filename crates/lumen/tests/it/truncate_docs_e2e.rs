@@ -14,7 +14,9 @@ use serde_json::{json, Value};
 
 use lumen::aof::{replay_aof_into, AofWriter};
 use lumen::api::{router, AppState};
-use lumen::auth::{AuthConfig, LumenVerifier, COLLECTIONS_RESOURCE};
+use lumen::auth::{
+    AuthConfig, LumenVerifier, COLLECTIONS_RESOURCE, RUNTIMES_RESOURCE, RUNTIME_VERB,
+};
 use lumen::log_entry::RaftLogEntry;
 use lumen::storage::Engine;
 use lumen::types::{
@@ -107,6 +109,24 @@ impl AuthzOracle {
                 COLLECTIONS_RESOURCE.to_string(),
                 Some(COLLECTION.to_string()),
                 "get".to_string(),
+            ),
+            (
+                ADMIN.to_string(),
+                RUNTIMES_RESOURCE.to_string(),
+                Some("lumen".to_string()),
+                RUNTIME_VERB.to_string(),
+            ),
+            (
+                WRITER.to_string(),
+                RUNTIMES_RESOURCE.to_string(),
+                Some("lumen".to_string()),
+                RUNTIME_VERB.to_string(),
+            ),
+            (
+                READER.to_string(),
+                RUNTIMES_RESOURCE.to_string(),
+                Some("lumen".to_string()),
+                RUNTIME_VERB.to_string(),
             ),
         ]);
         Self { tokens, grants }

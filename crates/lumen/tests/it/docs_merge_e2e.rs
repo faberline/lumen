@@ -13,7 +13,9 @@ use openapi_codegen::{generate, GenOptions, HttpClient, Lang};
 use serde_json::{json, Value};
 
 use lumen::api::{router, AppState};
-use lumen::auth::{AuthConfig, LumenVerifier, COLLECTIONS_RESOURCE};
+use lumen::auth::{
+    AuthConfig, LumenVerifier, COLLECTIONS_RESOURCE, RUNTIMES_RESOURCE, RUNTIME_VERB,
+};
 use lumen::storage::Engine;
 use service_auth::k8s::{
     AccessReviewOutcome, ResourceAttributes, ReviewBackend, ReviewError, ReviewedIdentity,
@@ -79,6 +81,24 @@ impl AuthzOracle {
                 COLLECTIONS_RESOURCE.to_string(),
                 Some(COLLECTION.to_string()),
                 "delete".to_string(),
+            ),
+            (
+                WRITER.to_string(),
+                RUNTIMES_RESOURCE.to_string(),
+                Some("lumen".to_string()),
+                RUNTIME_VERB.to_string(),
+            ),
+            (
+                READER.to_string(),
+                RUNTIMES_RESOURCE.to_string(),
+                Some("lumen".to_string()),
+                RUNTIME_VERB.to_string(),
+            ),
+            (
+                ADMIN.to_string(),
+                RUNTIMES_RESOURCE.to_string(),
+                Some("lumen".to_string()),
+                RUNTIME_VERB.to_string(),
             ),
         ]);
         Self { tokens, grants }
