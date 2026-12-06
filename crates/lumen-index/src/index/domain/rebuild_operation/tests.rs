@@ -267,3 +267,35 @@ fn accept_chunk_overflow_is_refused_and_keeps_progress() {
     );
     assert_eq!(op, before, "a refused chunk must leave progress unchanged");
 }
+
+fn keyword_spec() -> crate::shared_kernel::types::schema::FieldSpec {
+    use crate::shared_kernel::types::schema::{FieldSpec, FieldType};
+    FieldSpec {
+        field_type: FieldType::Keyword,
+        analyzer: None,
+        multi: None,
+        dim: None,
+        metric: None,
+        backend: None,
+        quantize: None,
+        precision: None,
+        scale: None,
+        facetable: false,
+    }
+}
+
+#[test]
+fn a_new_operation_has_no_shadow_and_a_pending_phase_keeps_it_after_record_shadow() {
+    let mut op = RebuildOperation::new("c", "o");
+    assert_eq!(op.shadow_target_schema, None);
+    assert_eq!(op.shadow_revision, None);
+    let json = serde_json::to_string(&op).expect("serialize");
+    assert!(!json.contains("shadow_target_schema"), "{json}");
+    assert!(!json.contains("shadow_revision"), "{json}");
+
+    let schema = BTreeMap::from([("email".to_string(), keyword_spec())]);
+    op.record_shadow(schema.clone(), 5).expect("record shadow");
+    assert_eq!(op.shadow_target_schema, Some(schema));
+    assert_eq!(op.shadow_revision, Some(5));
+    assert_eq!(op.phase, RebuildPhase::Pending);
+}
