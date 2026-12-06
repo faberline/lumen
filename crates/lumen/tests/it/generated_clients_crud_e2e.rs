@@ -1124,3 +1124,510 @@ async fn generated_rust_client_retries_by_retry_class() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A TCP server that accepts connections and never answers. Every call against it
+/// can only end by a deadline or a cancel. `closed` counts sockets the client closed.
+struct StallServer {
+    addr: SocketAddr,
+    closed: Arc<std::sync::atomic::AtomicUsize>,
+    accepted: Arc<std::sync::atomic::AtomicUsize>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+impl StallServer {
+    async fn start() -> Self {
+        use std::sync::atomic::AtomicUsize;
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind stall server");
+        let addr = listener.local_addr().expect("stall server address");
+        let closed = Arc::new(AtomicUsize::new(0));
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let (closed_in, accepted_in) = (closed.clone(), accepted.clone());
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                accepted_in.fetch_add(1, Ordering::SeqCst);
+                let closed = closed_in.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    loop {
+                        match socket.read(&mut buf).await {
+                            Ok(0) | Err(_) => {
+                                closed.fetch_add(1, Ordering::SeqCst);
+                                return;
+                            }
+                            Ok(_) => {}
+                        }
+                    }
+                });
+            }
+        });
+        Self {
+            addr,
+            closed,
+            accepted,
+            handle,
+        }
+    }
+
+    fn base_url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+
+    async fn wait_closed(&self, n: usize) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let closed = self.closed.load(Ordering::SeqCst);
+            if closed >= n {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "stall server saw {closed} closed socket(s), expected {n}"
+            );
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+
+    async fn shutdown(self) {
+        self.handle.abort();
+    }
+}
+
+/// Polls the stall server while a child run is still going. Returns true only when the
+/// child closed `expected` more sockets while it was still running. A socket that
+/// closes at process exit does not count: the finished check is read first.
+fn wait_closed_while_running<T>(
+    stall: &StallServer,
+    runner: &std::thread::JoinHandle<T>,
+    before: usize,
+    expected: usize,
+) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_secs(300);
+    loop {
+        let finished = runner.is_finished();
+        if stall.closed.load(Ordering::SeqCst) >= before + expected {
+            return !finished;
+        }
+        if finished || std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn generated_python_deadline_and_cancel(stall: &StallServer) {
+    let dir = unique_temp_dir("py-cancel");
+    let pkg = dir.join("generated_api");
+    write_output(&pkg, Lang::Py);
+    let script = format!(
+        r#"
+import asyncio
+import signal
+import sys
+import time
+sys.path.insert(0, {dir:?})
+from generated_api import Client, AsyncClient
+from generated_api.client import DeadlineExceededError, CancelledError
+
+signal.alarm(60)
+BASE = {base:?}
+
+def fail(message):
+    print(message, file=sys.stderr)
+    sys.exit(1)
+
+def check_sync_deadline():
+    client = Client(BASE)
+    started = time.monotonic()
+    try:
+        client.list_collections(timeout=0.3)
+        fail("python sync deadline: call returned without an error")
+    except DeadlineExceededError as error:
+        if error.timeout != 0.3:
+            fail("python sync deadline: timeout is " + str(error.timeout))
+    if time.monotonic() - started >= 3:
+        fail("python sync deadline: returned after 3 s")
+
+async def check_async():
+    async with AsyncClient(BASE) as c:
+        started = time.monotonic()
+        try:
+            await c.list_collections(timeout=0.3)
+            fail("python async deadline: call returned without an error")
+        except DeadlineExceededError:
+            pass
+        if time.monotonic() - started >= 3:
+            fail("python async deadline: returned after 3 s")
+
+        loop = asyncio.get_running_loop()
+        event = asyncio.Event()
+        loop.call_later(0.3, event.set)
+        started = time.monotonic()
+        try:
+            await c.list_collections(cancel_event=event)
+            fail("python async cancel: call returned without an error")
+        except CancelledError:
+            pass
+        if time.monotonic() - started >= 3:
+            fail("python async cancel: returned after 3 s")
+
+        preset = asyncio.Event()
+        preset.set()
+        try:
+            await c.list_collections(cancel_event=preset)
+            fail("python pre-set cancel: call returned without an error")
+        except CancelledError:
+            pass
+
+async def main():
+    check_sync_deadline()
+    await check_async()
+
+asyncio.run(main())
+time.sleep(2)
+print("python deadline and cancel ok")
+"#,
+        dir = dir.display().to_string(),
+        base = stall.base_url(),
+    );
+    let before = stall.closed.load(Ordering::SeqCst);
+    let toolchain = pkg.join(".toolchain");
+    let runner = std::thread::spawn(move || {
+        super::spec_gen_e2e::run_generated_python(&toolchain, &["-c", &script], None, &[])
+    });
+    // Two sockets are closed by the client while it runs: the sync deadline and the
+    // async deadline. The stall server accepted two connections for the three Python calls.
+    let alive = wait_closed_while_running(stall, &runner, before, 2);
+    let output = runner
+        .join()
+        .expect("python runner thread")
+        .expect("run generated Python deadline and cancel e2e");
+    assert!(
+        output.status.success(),
+        "generated Python deadline and cancel e2e failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        alive,
+        "python deadline and cancel: fewer than 3 sockets closed while the client was still running; the stall server saw {} accepted",
+        stall.accepted.load(Ordering::SeqCst)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn generated_typescript_deadline_and_cancel(stall: &StallServer) {
+    require_command("node");
+    require_command("tsc");
+
+    let dir = unique_temp_dir("ts-cancel");
+    write_output(&dir, Lang::Ts);
+    fs::write(
+        dir.join("smoke_cancel.ts"),
+        r##"
+declare const process: { env: Record<string, string | undefined>; exit(code?: number): never };
+import { createLumenClient } from "./client";
+import { CancelledError, DeadlineExceededError } from "./runtime";
+
+function fail(message: string): never {
+  console.error(message);
+  process.exit(1);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function main() {
+  const baseUrl = process.env.STALL_BASE_URL;
+  if (!baseUrl) fail("STALL_BASE_URL is not set");
+  const client = createLumenClient({
+    baseUrl,
+    transport: { targetConcurrency: 8, maxInFlightPerOrigin: 8, poolTimeoutMs: 5000 },
+  });
+
+  let started = Date.now();
+  try {
+    await client.listCollections({ timeoutMs: 300 });
+    fail("typescript deadline: call returned without an error");
+  } catch (error) {
+    if (!(error instanceof DeadlineExceededError)) fail("typescript deadline: unexpected " + String(error));
+    if (error.timeoutMs !== 300) fail("typescript deadline: timeoutMs is " + String(error.timeoutMs));
+  }
+  if (Date.now() - started >= 3000) fail("typescript deadline: returned after 3 s");
+
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(), 300);
+  started = Date.now();
+  try {
+    await client.listCollections({ signal: ac.signal });
+    fail("typescript abort: call returned without an error");
+  } catch (error) {
+    if (!(error instanceof CancelledError)) fail("typescript abort: unexpected " + String(error));
+  }
+  if (Date.now() - started >= 3000) fail("typescript abort: returned after 3 s");
+
+  try {
+    await client.listCollections({ signal: AbortSignal.abort() });
+    fail("typescript pre-aborted signal: call returned without an error");
+  } catch (error) {
+    if (!(error instanceof CancelledError)) fail("typescript pre-aborted signal: unexpected " + String(error));
+  }
+
+  await sleep(2000);
+  console.log("typescript deadline and cancel ok");
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+"##,
+    )
+    .expect("write TypeScript deadline and cancel e2e");
+    let dist = dir.join("dist");
+    let tsc = Command::new("tsc")
+        .current_dir(&dir)
+        .args([
+            "--target",
+            "ES2022",
+            "--module",
+            "commonjs",
+            "--lib",
+            "ES2022,DOM",
+            "--skipLibCheck",
+            "--outDir",
+            dist.to_str().unwrap(),
+            "runtime.ts",
+            "types.ts",
+            "client.ts",
+            "smoke_cancel.ts",
+        ])
+        .output()
+        .expect("run tsc for generated TypeScript deadline and cancel e2e");
+    assert!(
+        tsc.status.success(),
+        "generated TypeScript compile failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&tsc.stdout),
+        String::from_utf8_lossy(&tsc.stderr)
+    );
+    let before = stall.closed.load(Ordering::SeqCst);
+    let base = stall.base_url();
+    let script = dist.join("smoke_cancel.js");
+    let runner = std::thread::spawn(move || {
+        Command::new("node")
+            .arg(script)
+            .env("STALL_BASE_URL", base)
+            .output()
+    });
+    let alive = wait_closed_while_running(stall, &runner, before, 2);
+    let node = runner
+        .join()
+        .expect("typescript runner thread")
+        .expect("run generated TypeScript deadline and cancel e2e");
+    assert!(
+        node.status.success(),
+        "generated TypeScript deadline and cancel e2e failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&node.stdout),
+        String::from_utf8_lossy(&node.stderr)
+    );
+    assert!(
+        alive,
+        "typescript deadline and cancel: fewer than 2 sockets closed while the client was still running"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn generated_rust_deadline_and_cancel(stall: &StallServer) {
+    require_command("cargo");
+
+    let dir = unique_temp_dir("rs-cancel");
+    let src = dir.join("src");
+    write_output(&src, Lang::Rust);
+    fs::write(
+        dir.join("Cargo.toml"),
+        r#"[package]
+name = "generated-lumen-rust-client-deadline-cancel"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+"#,
+    )
+    .expect("write generated Rust deadline and cancel e2e Cargo.toml");
+    fs::write(
+        src.join("main.rs"),
+        r#"
+mod client;
+mod models;
+
+use std::time::{Duration, Instant};
+
+fn fail(reason: &str) -> ! {
+    eprintln!("{reason}");
+    std::process::exit(1);
+}
+
+fn main() {
+    let base_url = std::env::var("STALL_BASE_URL").expect("STALL_BASE_URL");
+    let client = client::Client::new(base_url);
+
+    let started = Instant::now();
+    match client.list_collections_with(client::CallOptions {
+        deadline: Some(Duration::from_millis(300)),
+        cancel: None,
+        idempotency_key: None,
+    }) {
+        Err(client::ClientError::DeadlineExceeded(d)) if d == Duration::from_millis(300) => {}
+        other => fail(&format!("rust deadline: unexpected result {:?}", other.err())),
+    }
+    if started.elapsed() >= Duration::from_secs(3) {
+        fail("rust deadline: returned after 3 s");
+    }
+
+    let token = client::CancelToken::new();
+    let trigger = token.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        trigger.cancel();
+    });
+    let started = Instant::now();
+    match client.list_collections_with(client::CallOptions {
+        deadline: Some(Duration::from_secs(30)),
+        cancel: Some(token),
+        idempotency_key: None,
+    }) {
+        Err(client::ClientError::Cancelled) => {}
+        other => fail(&format!("rust cancel: unexpected result {:?}", other.err())),
+    }
+    if started.elapsed() >= Duration::from_secs(3) {
+        fail("rust cancel: returned after 3 s");
+    }
+
+    let preset = client::CancelToken::new();
+    preset.cancel();
+    match client.list_collections_with(client::CallOptions {
+        deadline: None,
+        cancel: Some(preset),
+        idempotency_key: None,
+    }) {
+        Err(client::ClientError::Cancelled) => {}
+        other => fail(&format!("rust pre-set cancel: unexpected result {:?}", other.err())),
+    }
+
+    std::thread::sleep(Duration::from_secs(2));
+    println!("rust deadline and cancel ok");
+}
+"#,
+    )
+    .expect("write generated Rust deadline and cancel e2e main");
+    let before = stall.closed.load(Ordering::SeqCst);
+    let base = stall.base_url();
+    let run_dir = dir.clone();
+    let runner = std::thread::spawn(move || {
+        Command::new("cargo")
+            .arg("run")
+            .arg("--quiet")
+            .current_dir(&run_dir)
+            .env("STALL_BASE_URL", base)
+            .output()
+    });
+    let alive = wait_closed_while_running(stall, &runner, before, 2);
+    let output = runner
+        .join()
+        .expect("rust runner thread")
+        .expect("run generated Rust deadline and cancel e2e");
+    assert!(
+        output.status.success(),
+        "generated Rust deadline and cancel e2e failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        alive,
+        "rust deadline and cancel: fewer than 2 sockets closed while the client was still running; the cancelled request keeps its socket open until its own deadline (openapi-codegen v0.6.3 Rust send_with_options)"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_clients_deadline_and_cancel_stop_the_call_with_typed_outcomes() {
+    let stall = StallServer::start().await;
+    generated_python_deadline_and_cancel(&stall);
+    generated_typescript_deadline_and_cancel(&stall);
+    generated_rust_deadline_and_cancel(&stall);
+    stall.wait_closed(7).await;
+    assert!(
+        stall.accepted.load(Ordering::SeqCst) >= 7,
+        "stall server accepted fewer than 7 connections"
+    );
+    stall.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_clients_cancel_negative_control_stalls_without_a_deadline() {
+    let stall = StallServer::start().await;
+    let dir = unique_temp_dir("py-control");
+    let pkg = dir.join("generated_api");
+    write_output(&pkg, Lang::Py);
+    // The alarm ends the child by itself; the call has no deadline and no cancel.
+    let script = format!(
+        r#"
+import signal
+import sys
+sys.path.insert(0, {dir:?})
+from generated_api import Client
+signal.alarm(15)
+Client({base:?}).list_collections()
+"#,
+        dir = dir.display().to_string(),
+        base = stall.base_url(),
+    );
+    let toolchain = pkg.join(".toolchain");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let result =
+            super::spec_gen_e2e::run_generated_python(&toolchain, &["-c", &script], None, &[]);
+        let _ = tx.send(result);
+    });
+
+    // Wait until the call has reached the stall server, so the check below cannot pass by accident.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+    while stall.accepted.load(Ordering::SeqCst) == 0 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "negative control: the call without a deadline never reached the stall server"
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)),
+        "negative control: the call without a deadline returned"
+    );
+    assert_eq!(
+        stall.closed.load(Ordering::SeqCst),
+        0,
+        "negative control: a socket closed without a deadline or cancel"
+    );
+
+    // The child ends by its alarm, so the call never returned on its own.
+    match rx.recv_timeout(Duration::from_secs(120)) {
+        Ok(Err(_)) => {}
+        Ok(Ok(output)) => panic!(
+            "negative control: the call without a deadline returned with status {}",
+            output.status
+        ),
+        Err(error) => panic!("negative control: the child did not end: {error}"),
+    }
+    let _ = fs::remove_dir_all(&dir);
+    stall.shutdown().await;
+}
