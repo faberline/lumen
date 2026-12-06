@@ -79,15 +79,34 @@ async fn query_method_with_scoring_is_refused_too() {
     assert_eq!(body["error"], "scoring_filter_with_query");
 }
 
-/// `query` is optional since #494: a `filter` without `query` is refused as
-/// not supported yet, not as combined with the legacy query.
+/// `query` is optional since #494. Since #495 a `filter` without `query` is
+/// the whole query: it is served, and every hit has a null score.
 #[tokio::test]
-async fn filter_without_query_is_refused_as_not_supported() {
+async fn filter_without_query_is_served_with_null_scores() {
     let server = server();
     seed(&server).await;
     let response = server
         .post("/collections/ties/search")
         .json(&json!({ "filter": { "term": { "field": "group", "value": "same" } } }))
+        .await;
+    response.assert_status_ok();
+    let body: Value = response.json();
+    let hits = body["hits"].as_array().expect("hits array");
+    assert!(!hits.is_empty(), "expected at least one hit; got {body}");
+    assert!(
+        hits.iter().all(|hit| hit["score"].is_null()),
+        "every filter-only hit has a null score; got {body}"
+    );
+}
+
+/// `scoring` alone is still refused: the engine does not run it yet (#313).
+#[tokio::test]
+async fn scoring_without_query_is_still_refused_as_not_supported() {
+    let server = server();
+    seed(&server).await;
+    let response = server
+        .post("/collections/ties/search")
+        .json(&json!({ "scoring": { "term": { "field": "group", "value": "same" } } }))
         .await;
     response.assert_status(StatusCode::BAD_REQUEST);
     let body: Value = response.json();

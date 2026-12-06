@@ -708,7 +708,7 @@
             }
           },
           "400": {
-            "description": "Invalid request: pagination out of range, or scoring or filter set (not supported yet)",
+            "description": "Invalid request: pagination out of range, scoring set, or filter with query (not supported yet)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1421,7 +1421,7 @@
             }
           },
           "400": {
-            "description": "Invalid request: pagination out of range, or scoring or filter set (not supported yet)",
+            "description": "Invalid request: pagination out of range, scoring set, or filter with query (not supported yet)",
             "content": {
               "application/json": {
                 "schema": {

@@ -48,7 +48,26 @@ fn query_kind(query: &QueryNode) -> &'static str {
 }
 
 impl Engine {
-    pub fn search(&self, collection_id: &str, req: SearchRequest) -> Result<SearchResponse> {
+    pub fn search(&self, collection_id: &str, mut req: SearchRequest) -> Result<SearchResponse> {
+        // faberline/lumen#495: `scoring` is refused until #313 lands, and
+        // `query` with `filter` is refused until then too.
+        if req.scoring.is_some() || (req.query.is_some() && req.filter.is_some()) {
+            bail!("scoring and filter together with query are not supported yet");
+        }
+        // A filter alone is the whole query. It runs the same path as the
+        // same node sent as `query`, and every hit has a null score.
+        if req.query.is_none() && req.filter.is_some() {
+            req.query = req.filter.take();
+            let mut response = self.search_with_query(collection_id, req)?;
+            for hit in &mut response.hits {
+                hit.score = None;
+            }
+            return Ok(response);
+        }
+        self.search_with_query(collection_id, req)
+    }
+
+    fn search_with_query(&self, collection_id: &str, req: SearchRequest) -> Result<SearchResponse> {
         let start = Instant::now();
         let query = req.legacy_query()?;
         // DoS guard: reject pathological query trees before evaluation.

@@ -41,8 +41,8 @@ impl SearchRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchRequest {
-    /// Absent only together with absent `scoring` and `filter`; refused with
-    /// 400 `query is required` until match-all lands.
+    /// Absent together with absent `scoring` and `filter` is refused with 400
+    /// `query is required` until match-all lands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub query: Option<QueryNode>,
@@ -96,14 +96,12 @@ pub struct SearchRequest {
     /// collection, collapse by `parent_row_id` → distinct matching parents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collapse: Option<String>,
-    /// Scoring clause (slice A of #311). Refused with 400 `scoring_filter_with_query`
-    /// when `query` is set, and with `scoring_filter_not_supported` when the engine
-    /// cannot run it yet.
+    /// Scoring: refused with 400 until #313 lands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scoring: Option<QueryNode>,
-    /// Filter clause (slice A of #311). Refused with 400 `scoring_filter_with_query`
-    /// when `query` is set, and with `scoring_filter_not_supported` when the engine
-    /// cannot run it yet.
+    /// Filter: alone (no `query`, no `scoring`) it is the whole query and every
+    /// hit has a null score. Together with `query` or `scoring` it is refused
+    /// with 400 until #313 lands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<QueryNode>,
 }
