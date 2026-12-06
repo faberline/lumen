@@ -26,6 +26,16 @@ pub enum StorageError {
         expected: FieldType,
         got: &'static str,
     },
+    /// #664: a write or a delete that one generation of an open shadow
+    /// refuses. Neither generation changed. `generation` is `"active"` or `"shadow"`.
+    #[error(
+        "write rejected by the {generation} generation of collection `{collection}`: {reason}"
+    )]
+    DualWriteRejected {
+        collection: String,
+        generation: &'static str,
+        reason: String,
+    },
     #[error("duplicates not supported on text field `{0}`")]
     DuplicatesOnText(String),
     #[error("invalid number value: {0}")]

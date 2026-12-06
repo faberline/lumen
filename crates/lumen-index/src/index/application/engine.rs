@@ -32,6 +32,7 @@ mod restore;
 mod seal;
 mod search;
 mod shadow;
+mod shadow_dual;
 mod state_hold;
 pub(in crate::index) mod stats;
 #[cfg(test)]

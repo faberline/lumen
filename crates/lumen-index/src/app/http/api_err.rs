@@ -32,6 +32,7 @@ pub(crate) fn batch_search_storage_error(e: anyhow::Error) -> BatchSearchResult 
         Some(StorageError::ShadowRebuildRequired { .. }) => "shadow_rebuild_required",
         Some(StorageError::ShadowAlreadyOpen(_)) => "shadow_already_open",
         Some(StorageError::TypeMismatch { .. }) => "type_mismatch",
+        Some(StorageError::DualWriteRejected { .. }) => "dual_write_rejected",
         Some(StorageError::DuplicatesOnText(_)) => "bad_request",
         Some(StorageError::InvalidNumber(_)) => "invalid_number",
         Some(StorageError::BulkLimit { .. }) => "bulk_limit",
@@ -180,6 +181,11 @@ impl From<anyhow::Error> for ApiErr {
                 StorageError::TypeMismatch { .. } => Self::new(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "type_mismatch",
+                    e.to_string(),
+                ),
+                StorageError::DualWriteRejected { .. } => Self::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "dual_write_rejected",
                     e.to_string(),
                 ),
                 StorageError::DuplicatesOnText(_) => {
