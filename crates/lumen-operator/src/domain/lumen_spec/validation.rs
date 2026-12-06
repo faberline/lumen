@@ -1,6 +1,8 @@
 //! Admission checks on a `LumenSpec`, and the topology facts they rest on.
 
-use crate::domain::lumen_spec::{LumenSpec, MAX_BODY_LIMIT_BYTES, MIN_BODY_LIMIT_BYTES};
+use crate::domain::lumen_spec::{
+    LumenSpec, PlacementProvider, MAX_BODY_LIMIT_BYTES, MIN_BODY_LIMIT_BYTES,
+};
 
 impl LumenSpec {
     /// Cross-field invariants the structural schema cannot express (#2678 R7,
@@ -20,6 +22,15 @@ impl LumenSpec {
         ) {
             return Err(format!(
                 "initialMachineType ({}) is not an allowed direct GCE machine type; service-tier names are forbidden",
+                self.placement.initial_machine_type
+            ));
+        }
+        if self.placement.provider == PlacementProvider::Kubernetes
+            && self.placement.initial_machine_type
+                != crate::domain::capacity::DEFAULT_INITIAL_MACHINE_TYPE
+        {
+            return Err(format!(
+                "placement.provider Kubernetes cannot be combined with initialMachineType ({}); remove initialMachineType",
                 self.placement.initial_machine_type
             ));
         }
