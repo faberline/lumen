@@ -3,7 +3,11 @@
 //! Tracks progress and state transitions across phases:
 //! `Pending -> Streaming -> Sealing -> Done`, plus `Cancelled` and `Failed`.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+
+use crate::shared_kernel::types::schema::FieldSpec;
 
 #[cfg(test)]
 mod tests;
@@ -42,7 +46,7 @@ pub enum RebuildError {
 }
 
 /// A durable rebuild operation state record.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RebuildOperation {
     pub collection: String,
     pub operation_id: String,
@@ -50,6 +54,12 @@ pub struct RebuildOperation {
     pub chunks_applied: u64,
     pub docs_applied: u64,
     pub writes_to_active_only: bool,
+    /// Target schema of the shadow generation, once recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow_target_schema: Option<BTreeMap<String, FieldSpec>>,
+    /// Revision of the shadow generation, once recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow_revision: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_reason: Option<String>,
 }
@@ -64,8 +74,21 @@ impl RebuildOperation {
             chunks_applied: 0,
             docs_applied: 0,
             writes_to_active_only: false,
+            shadow_target_schema: None,
+            shadow_revision: None,
             failure_reason: None,
         }
+    }
+
+    /// Record the shadow target schema and revision. The phase does not change.
+    pub fn record_shadow(
+        &mut self,
+        target_schema: BTreeMap<String, FieldSpec>,
+        revision: u64,
+    ) -> Result<(), RebuildError> {
+        self.shadow_target_schema = Some(target_schema);
+        self.shadow_revision = Some(revision);
+        Ok(())
     }
 
     /// Transition from `Pending` to `Streaming`.

@@ -6,11 +6,12 @@
 //! being written, under a per-record lock, so a stale handle cannot overwrite
 //! a newer operation.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::index::domain::rebuild_operation::{RebuildError, RebuildOperation};
+use crate::shared_kernel::types::schema::FieldSpec;
 
 #[cfg(test)]
 mod tests;
@@ -153,6 +154,16 @@ impl RebuildOperationStore {
     ) -> Result<(), RebuildStoreError> {
         let reason = reason.into();
         self.transition(op, move |next| next.fail(reason))
+    }
+
+    /// Record the shadow target schema and revision and persist atomically.
+    pub fn record_shadow(
+        &self,
+        op: &mut RebuildOperation,
+        target_schema: BTreeMap<String, FieldSpec>,
+        revision: u64,
+    ) -> Result<(), RebuildStoreError> {
+        self.transition(op, move |next| next.record_shadow(target_schema, revision))
     }
 
     /// Apply one transition to a copy, save the copy, and assign it to `op`
