@@ -9,6 +9,7 @@ use crate::application::reconcile::auth_delegator::apply_auth_delegator_binding;
 use crate::application::reconcile::member_versions::{
     cached_member_reports, expected_member_names, now_secs,
 };
+use crate::application::reconcile::placement;
 use crate::application::reconcile::plan_verdicts::{
     access_policy_error, auth_delegation_error, capacity_error, check_peer_identity,
     peer_identity_error, rollout_hold, ACCESS_POLICY_CONTEXT_KEY, AUTH_DELEGATION_CONTEXT_KEY,
@@ -105,34 +106,23 @@ impl ManagedService for Lumen {
                 );
             }
 
-            // A non-empty user selector with the default legacy machine type is
-            // the Kubernetes-native compatibility path. It is self-contained:
-            // do not read or resolve the GCE capacity catalog, and let render()
-            // preserve the exact selector and tolerations supplied by the user.
-            let native_placement = !lumen.spec.placement.node_selector.is_empty()
-                && lumen.spec.placement.initial_machine_type
-                    == crate::domain::capacity::DEFAULT_INITIAL_MACHINE_TYPE;
-            let children = if native_placement {
-                render::render_with_partitions(&lumen, None, &rollout.partitions)
-                    .map_err(|error| anyhow::anyhow!(error))?
+            // Native placement (`provider: Kubernetes`, or the old selector
+            // rule) never reads the catalog. A catalog refusal is carried in
+            // the context and the plan has no children (#672).
+            let catalog = if placement::uses_catalog(&lumen) {
+                Some(
+                    crate::application::capacity_catalog::fetch_capacity_catalog(
+                        &client,
+                        crate::domain::capacity::DEFAULT_CATALOG_NAMESPACE,
+                        crate::domain::capacity::DEFAULT_CATALOG_CONFIG_MAP_NAME,
+                    )
+                    .await,
+                )
             } else {
-                // Empty selectors, tolerations-only placement, and an explicit
-                // non-default machine type retain legacy catalog behavior.
-                let catalog = crate::application::capacity_catalog::fetch_capacity_catalog(
-                    &client,
-                    crate::domain::capacity::DEFAULT_CATALOG_NAMESPACE,
-                    crate::domain::capacity::DEFAULT_CATALOG_CONFIG_MAP_NAME,
-                )
-                .await
-                .map_err(|rejection| anyhow::anyhow!(rejection.message))?;
-                let profile = crate::domain::capacity::preflight::resolve_machine_type(
-                    &lumen.spec.placement.initial_machine_type,
-                    &catalog,
-                )
-                .map_err(|rejection| anyhow::anyhow!(rejection.message))?;
-                render::render_with_partitions(&lumen, Some(&profile), &rollout.partitions)
-                    .map_err(|error| anyhow::anyhow!(error))?
+                None
             };
+            let children =
+                placement::placement_children(&lumen, catalog, &rollout.partitions, &mut context)?;
 
             Ok(service_k8s::service::ReconcilePlan::new(
                 children,
@@ -199,8 +189,8 @@ impl ManagedService for Lumen {
         observation.peer_identity = peer_identity_error(context);
         // #51: the access Role and RoleBinding verdict, same channel again.
         observation.access_policy = access_policy_error(context);
-        // The capacity verdict rides the same channel. `reconcile_plan` still
-        // refuses an unresolvable profile with `Err`; this only projects it.
+        // The capacity verdict rides the same channel: a refused catalog is
+        // carried here, and the plan has no children (#672).
         observation.capacity_error = capacity_error(context);
         // #540: the rollout hold of the live read, same channel again.
         observation.rollout_hold = rollout_hold(context);

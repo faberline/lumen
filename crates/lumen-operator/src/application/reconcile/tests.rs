@@ -29,6 +29,8 @@ mod access_policy;
 
 mod auth_delegator;
 
+mod capacity_provider;
+
 mod conditions;
 
 mod google_credential;
