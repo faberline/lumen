@@ -619,6 +619,7 @@ fn generated_text(lang: Lang, spec: &str) -> String {
 fn generated_clients_expose_the_retry_class_of_every_operation() {
     let spec = lumen::spec::openapi_json();
     let (safe, key, non) = retry_class_counts();
+    assert_eq!(key, 1, "only the index route is idempotency-key");
 
     let ts = generated_text(Lang::Ts, &spec);
     assert_eq!(
@@ -701,6 +702,7 @@ fn generated_clients_expose_the_retry_class_of_every_operation() {
 struct RetryMockState {
     hits: std::sync::atomic::AtomicUsize,
     keyed: std::sync::atomic::AtomicUsize,
+    keys: std::sync::Mutex<Vec<Option<String>>>,
     script: Vec<u16>,
 }
 
@@ -710,6 +712,11 @@ async fn retry_mock_answer(
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let n = state.hits.fetch_add(1, Ordering::SeqCst);
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    state.keys.lock().expect("keys lock").push(key);
     if headers
         .get("idempotency-key")
         .is_some_and(|value| !value.is_empty())
@@ -743,6 +750,7 @@ impl RetryMock {
         let state = Arc::new(RetryMockState {
             hits: std::sync::atomic::AtomicUsize::new(0),
             keyed: std::sync::atomic::AtomicUsize::new(0),
+            keys: std::sync::Mutex::new(Vec::new()),
             script,
         });
         let app = axum::Router::new()
@@ -782,6 +790,11 @@ impl RetryMock {
 
     fn keyed(&self) -> usize {
         self.state.keyed.load(Ordering::SeqCst)
+    }
+
+    /// The `Idempotency-Key` of each hit, in order: `None` when the header is absent.
+    fn keys(&self) -> Vec<Option<String>> {
+        self.state.keys.lock().expect("keys lock").clone()
     }
 
     async fn shutdown(mut self) {
@@ -1120,6 +1133,362 @@ async fn generated_rust_client_retries_by_retry_class() {
                 "Rust unkeyed_write: keyed hits"
             );
         }
+        mock.shutdown().await;
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The stable-key check: every attempt of one call carries the same non-empty key.
+fn assert_stable_key(keys: &[Option<String>]) {
+    assert!(!keys.is_empty(), "no request reached the mock");
+    let first = keys[0]
+        .as_deref()
+        .filter(|key| !key.is_empty())
+        .expect("the first attempt carries a non-empty Idempotency-Key");
+    for (attempt, key) in keys.iter().enumerate() {
+        assert_eq!(
+            key.as_deref(),
+            Some(first),
+            "attempt {attempt} changed the key"
+        );
+    }
+}
+
+struct KeyCase {
+    name: &'static str,
+    script: &'static [u16],
+    hits: usize,
+}
+
+const KEY_CASES: [KeyCase; 5] = [
+    KeyCase {
+        name: "stable",
+        script: &[503, 503],
+        hits: 3,
+    },
+    KeyCase {
+        name: "two_calls",
+        script: &[503, 200, 200],
+        hits: 3,
+    },
+    KeyCase {
+        name: "override",
+        script: &[503, 200],
+        hits: 2,
+    },
+    KeyCase {
+        name: "read",
+        script: &[200],
+        hits: 1,
+    },
+    KeyCase {
+        name: "failing",
+        script: &[503, 503, 503],
+        hits: 3,
+    },
+];
+
+/// The assertions of one case on the keys the mock recorded and the text the client printed.
+fn check_key_case(language: &str, case: &KeyCase, keys: &[Option<String>], printed: &str) {
+    let label = format!("{language} {}", case.name);
+    assert_eq!(keys.len(), case.hits, "{label}: hits, keys {keys:?}");
+    match case.name {
+        // a, b: one default key on the first attempt, the same key on every retry.
+        "stable" => {
+            assert_stable_key(keys);
+            assert!(printed.trim().starts_with("ok"), "{label}: {printed}");
+        }
+        // c: the first call retries once (two hits, one key); the second call makes a new key.
+        "two_calls" => {
+            assert_stable_key(&keys[..2]);
+            let second = keys[2].as_deref().filter(|key| !key.is_empty());
+            assert!(
+                second.is_some(),
+                "{label}: second call has no key: {keys:?}"
+            );
+            assert_ne!(keys[0], keys[2], "{label}: a new call must get a new key");
+        }
+        // d: the caller key wins on every attempt; no default key is added.
+        "override" => {
+            for key in keys {
+                assert_eq!(key.as_deref(), Some("caller-1"), "{label}: {keys:?}");
+            }
+        }
+        // e: a read sends no key.
+        "read" => assert_eq!(keys, &[None::<String>], "{label}"),
+        // f: the key is in no error text the client prints.
+        "failing" => {
+            assert_stable_key(keys);
+            assert!(printed.trim().starts_with("err"), "{label}: {printed}");
+            let key = keys[0].as_deref().unwrap();
+            assert!(
+                !printed.contains(key),
+                "{label}: the key is in the error text: {printed}"
+            );
+        }
+        other => panic!("unknown key case {other}"),
+    }
+}
+
+/// Negative control: a client that makes a new key on each retry fails the stable-key check.
+#[test]
+fn stable_key_check_rejects_a_new_key_on_each_retry() {
+    assert_stable_key(&[
+        Some("a".to_string()),
+        Some("a".to_string()),
+        Some("a".to_string()),
+    ]);
+    assert!(std::panic::catch_unwind(|| assert_stable_key(&[
+        Some("a".to_string()),
+        Some("b".to_string()),
+        Some("c".to_string()),
+    ]))
+    .is_err());
+    assert!(std::panic::catch_unwind(|| assert_stable_key(&[None])).is_err());
+    assert!(std::panic::catch_unwind(|| assert_stable_key(&[Some(String::new())])).is_err());
+}
+
+const KEY_TS_SMOKE: &str = r#"
+declare const process: { argv: string[]; exit(code?: number): never };
+import { createLumenClient } from "./client";
+
+async function main() {
+  const baseUrl = process.argv[2];
+  const scenario = process.argv[3];
+  const config: any = { baseUrl, retry: { maxAttempts: 3, delayMs: () => 0 } };
+  if (scenario === "override") {
+    config.headers = { "Idempotency-Key": "caller-1" };
+  }
+  const client = createLumenClient(config);
+  const out: string[] = [];
+  const run = async (call: () => Promise<unknown>) => {
+    try {
+      await call();
+      out.push("ok");
+    } catch (err) {
+      out.push("err " + String(err) + " " + ((err as any)?.message ?? ""));
+    }
+  };
+  if (scenario === "read") {
+    await run(() => client.readThing());
+  } else if (scenario === "two_calls") {
+    await run(() => client.writeThing());
+    await run(() => client.writeThing());
+  } else {
+    await run(() => client.writeThing());
+  }
+  console.log(out.join("\n"));
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_typescript_client_idempotency_key_contract() {
+    require_command("node");
+    require_command("tsc");
+
+    let dir = unique_temp_dir("ts-key");
+    write_output_for_spec(&dir, Lang::Ts, RETRY_FIXTURE_SPEC);
+    fs::write(dir.join("key_smoke.ts"), KEY_TS_SMOKE).expect("write TypeScript key smoke");
+    let dist = dir.join("dist");
+    let tsc = Command::new("tsc")
+        .current_dir(&dir)
+        .args([
+            "--target",
+            "ES2022",
+            "--module",
+            "commonjs",
+            "--lib",
+            "ES2022,DOM",
+            "--skipLibCheck",
+            "--outDir",
+            dist.to_str().unwrap(),
+            "runtime.ts",
+            "types.ts",
+            "client.ts",
+            "key_smoke.ts",
+        ])
+        .output()
+        .expect("run tsc for generated TypeScript key smoke");
+    assert!(
+        tsc.status.success(),
+        "generated TypeScript key compile failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&tsc.stdout),
+        String::from_utf8_lossy(&tsc.stderr)
+    );
+
+    for case in &KEY_CASES {
+        let mock = RetryMock::start(case.script.to_vec()).await;
+        let node = Command::new("node")
+            .arg(dist.join("key_smoke.js"))
+            .arg(&mock.base_url)
+            .arg(case.name)
+            .output()
+            .expect("run generated TypeScript key smoke");
+        assert!(
+            node.status.success(),
+            "TypeScript key case {} failed\nstdout:\n{}\nstderr:\n{}",
+            case.name,
+            String::from_utf8_lossy(&node.stdout),
+            String::from_utf8_lossy(&node.stderr)
+        );
+        let printed = String::from_utf8_lossy(&node.stdout).to_string();
+        check_key_case("TypeScript", case, &mock.keys(), &printed);
+        mock.shutdown().await;
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_python_client_idempotency_key_contract() {
+    let dir = unique_temp_dir("py-key");
+    let pkg = dir.join("generated_api");
+    write_output_for_spec(&pkg, Lang::Py, RETRY_FIXTURE_SPEC);
+
+    for case in &KEY_CASES {
+        let mock = RetryMock::start(case.script.to_vec()).await;
+        let method = match case.name {
+            "read" => "read_thing",
+            _ => "write_thing",
+        };
+        let script = format!(
+            r#"
+import sys
+sys.path.insert(0, {dir:?})
+from generated_api import Client
+from generated_api.client import RetryPolicy
+DIR = {dir:?}
+BASE = {base:?}
+NAME = {name:?}
+kwargs = {{}}
+if NAME == "override":
+    kwargs["default_headers"] = {{"Idempotency-Key": "caller-1"}}
+client = Client(BASE, retry=RetryPolicy(max_attempts=3, delay=lambda attempt: 0.0), **kwargs)
+def run(call):
+    try:
+        call()
+        print("ok")
+    except Exception as exc:
+        print("err", repr(exc), str(exc))
+if NAME == "read":
+    run(client.{method})
+elif NAME == "two_calls":
+    run(client.write_thing)
+    run(client.write_thing)
+else:
+    run(client.write_thing)
+"#,
+            dir = dir.display().to_string(),
+            base = mock.base_url,
+            name = case.name,
+            method = method,
+        );
+        let output = super::spec_gen_e2e::run_generated_python(
+            &pkg.join(".toolchain"),
+            &["-c", &script],
+            None,
+            &[],
+        )
+        .expect("run generated Python key smoke");
+        assert!(
+            output.status.success(),
+            "Python key case {} failed\nstdout:\n{}\nstderr:\n{}",
+            case.name,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let printed = String::from_utf8_lossy(&output.stdout).to_string();
+        check_key_case("Python", case, &mock.keys(), &printed);
+        mock.shutdown().await;
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The Rust key smoke. `CallOptions` and `write_thing_with` carry the caller key.
+const KEY_RUST_MAIN: &str = r#"
+mod client;
+mod models;
+
+use std::time::Duration;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let base_url = args[1].clone();
+    let scenario = args[2].as_str();
+    let policy = client::TransportPolicy {
+        retry: Some(client::RetryPolicy {
+            max_attempts: 3,
+            delay: |_| Duration::ZERO,
+            base_delay: Duration::ZERO,
+            max_delay: Duration::ZERO,
+            jitter: 0.0,
+            ..client::RetryPolicy::default()
+        }),
+        ..client::TransportPolicy::default()
+    };
+    let client = client::Client::with_policy(base_url, policy);
+    let show = |result: client::ClientResult<bool>| match result {
+        Ok(_) => println!("ok"),
+        Err(err) => println!("err {err:?} {err}"),
+    };
+    match scenario {
+        "read" => show(client.read_thing()),
+        "two_calls" => {
+            show(client.write_thing());
+            show(client.write_thing());
+        }
+        "override" => show(client.write_thing_with(client::CallOptions {
+            idempotency_key: Some("caller-1".to_string()),
+            ..Default::default()
+        })),
+        _ => show(client.write_thing()),
+    }
+}
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_rust_client_idempotency_key_contract() {
+    require_command("cargo");
+
+    let dir = unique_temp_dir("rs-key");
+    let src = dir.join("src");
+    write_output_for_spec(&src, Lang::Rust, RETRY_FIXTURE_SPEC);
+    fs::write(dir.join("Cargo.toml"), RETRY_RUST_CARGO_TOML).expect("write Rust key Cargo.toml");
+    fs::write(src.join("main.rs"), KEY_RUST_MAIN).expect("write Rust key main");
+    let build = Command::new("cargo")
+        .arg("build")
+        .arg("--quiet")
+        .current_dir(&dir)
+        .output()
+        .expect("build generated Rust key smoke");
+    assert!(
+        build.status.success(),
+        "generated Rust key build failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let binary = dir.join("target/debug/generated-lumen-rust-retry-smoke");
+
+    for case in &KEY_CASES {
+        let mock = RetryMock::start(case.script.to_vec()).await;
+        let run = Command::new(&binary)
+            .arg(&mock.base_url)
+            .arg(case.name)
+            .output()
+            .expect("run generated Rust key smoke");
+        assert!(
+            run.status.success(),
+            "Rust key case {} failed\nstdout:\n{}\nstderr:\n{}",
+            case.name,
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let printed = String::from_utf8_lossy(&run.stdout).to_string();
+        check_key_case("Rust", case, &mock.keys(), &printed);
         mock.shutdown().await;
     }
     let _ = fs::remove_dir_all(&dir);

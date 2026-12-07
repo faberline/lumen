@@ -103,11 +103,12 @@ main generated-client boundaries are:
 - No generated client has typed Search v2 facet or metric methods, definitions, or
   results. The target `kind`-discriminated search unions are not in the current
   OpenAPI snapshot.
-- Generated clients apply no `Retry-After`, no jitter, and no default
-  `Idempotency-Key`; Lumen's service retry policy is not applied either.
+- Generated clients apply no `Retry-After` and no jitter; Lumen's service
+  retry policy is not applied either.
 - The OpenAPI document classifies every operation with `x-retry-class`
   (`safe-read` for GET and QUERY, `non-retryable` for POST, PUT and DELETE;
-  `idempotency-key` waits for the idempotency ledger). Generated clients read it:
+  only `POST /collections/{collection_id}/index` is `idempotency-key`, and a
+  generated client makes a default `Idempotency-Key` for it). Generated clients read it:
   with an opt-in retry policy they retry `safe-read`, retry `idempotency-key`
   only when the call carries an `Idempotency-Key` header, and send
   `non-retryable` once.

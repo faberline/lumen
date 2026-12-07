@@ -203,12 +203,20 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     doc
 }
 
+/// The write routes whose handler reads the `Idempotency-Key` header (#537).
+/// Only these get `x-retry-class: idempotency-key`.
+const IDEMPOTENCY_KEY_ROUTES: [(&str, openapi::PathItemType); 1] = [(
+    "/collections/{collection_id}/index",
+    openapi::PathItemType::Post,
+)];
+
 /// Classify every operation with `x-retry-class`, the service-supplied retry
 /// classification that openapi-codegen reads (core `OperationIR.retry_class`).
 /// A client never infers the class from the HTTP method. GET and QUERY are
 /// `safe-read`; POST, PUT, DELETE and the other methods are `non-retryable`.
-/// No route is `idempotency-key` until the idempotency ledger lands (#64,
-/// #65); then a route with a landed key becomes `idempotency-key`.
+/// Only the routes in `IDEMPOTENCY_KEY_ROUTES` are `idempotency-key`: their
+/// handler reads the `Idempotency-Key` header (#537). Add a route to the list
+/// only when its handler reads the header.
 ///
 /// Runs after `inject_query_twins`: a QUERY twin is cloned from its POST
 /// operation, so its class is set here and overwrites the cloned value.
@@ -231,6 +239,19 @@ fn inject_retry_classes(doc: &mut utoipa::openapi::OpenApi) {
             .and_then(|value| value.as_object_mut())
         {
             query.insert("x-retry-class".to_string(), serde_json::json!("safe-read"));
+        }
+    }
+    for (path, method) in IDEMPOTENCY_KEY_ROUTES {
+        if let Some(op) = doc
+            .paths
+            .paths
+            .get_mut(path)
+            .and_then(|item| item.operations.get_mut(&method))
+        {
+            op.extensions.get_or_insert_with(Default::default).insert(
+                "x-retry-class".to_string(),
+                serde_json::json!("idempotency-key"),
+            );
         }
     }
 }
