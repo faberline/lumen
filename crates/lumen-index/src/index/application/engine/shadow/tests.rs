@@ -266,6 +266,10 @@ fn a_refused_write_is_refused_by_the_same_generation_after_resume() {
     {
         let a = engine_with_store(dir.path(), two_field_schema());
         a.begin_shadow("users", "op-1", email_only()).unwrap();
+        let shadow_before = index_field(&a, "u1", "note", "x").unwrap_err();
+        assert_eq!(rejected_generation(&shadow_before), "shadow");
+        let active_before = index_field(&a, "u2", "ghost", "x").unwrap_err();
+        assert_eq!(rejected_generation(&active_before), "active");
     }
     let b = engine_with_store(dir.path(), two_field_schema());
     assert!(b.resume_shadow("users").unwrap());
