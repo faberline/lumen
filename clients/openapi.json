@@ -2963,7 +2963,7 @@
       },
       "SearchRequest": {
         "type": "object",
-        "description": "`POST /collections/{id}/search` body.",
+        "description": "`POST /collections/{id}/search` body.\n\nA request with `query`, `scoring` and `filter` all absent means match-all: every document of the collection in external-ID order, each hit with a null score.",
         "properties": {
           "collapse": {
             "type": "string",
