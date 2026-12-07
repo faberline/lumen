@@ -312,7 +312,7 @@ impl Metrics {
         // every other field's `Default` (0) is already the right initial
         // value.
         metrics.raft_shard.set(NOT_RAFT);
-        // #2519: the slow-query threshold is resolved once at construction time.
+        // #2519: the resolved slow-query threshold, set once at construction.
         metrics.slow_query_threshold_ms.set(threshold_ms);
         metrics
     }

@@ -5,18 +5,6 @@ use crate::app::observability::metrics::search::DEFAULT_SLOW_QUERY_THRESHOLD_MS;
 use crate::app::observability::metrics::Metrics;
 
 #[test]
-fn explicit_slow_query_threshold_ignores_the_env_var() {
-    // Takes no lock and sets no env var: the threshold is passed in.
-    let m = Metrics::with_slow_query_threshold_ms(0);
-    m.observe_search(Duration::from_millis(7));
-    assert_eq!(m.slow_queries_total.get(), 1);
-
-    let m = Metrics::with_slow_query_threshold_ms(DEFAULT_SLOW_QUERY_THRESHOLD_MS);
-    m.observe_search(Duration::from_millis(7));
-    assert_eq!(m.slow_queries_total.get(), 0);
-}
-
-#[test]
 fn coordinator_stage_histogram_renders_kind_and_stage_labels() {
     let metrics = Metrics::new();
     for stage in CoordinatorStage::ALL {
@@ -337,4 +325,15 @@ fn merge_step_observations_render_one_labelled_phase_row_per_step() {
     ] {
         assert!(out.contains(expected), "missing {expected:?} in:\n{out}");
     }
+}
+
+#[test]
+fn explicit_slow_query_threshold_ignores_the_env_var() {
+    let m = Metrics::with_slow_query_threshold_ms(0);
+    m.observe_search(Duration::from_millis(7));
+    assert_eq!(m.slow_queries_total.get(), 1);
+
+    let m = Metrics::with_slow_query_threshold_ms(DEFAULT_SLOW_QUERY_THRESHOLD_MS);
+    m.observe_search(Duration::from_millis(7));
+    assert_eq!(m.slow_queries_total.get(), 0);
 }
