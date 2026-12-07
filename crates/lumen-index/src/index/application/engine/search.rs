@@ -33,8 +33,13 @@ use crate::index::domain::query::text_match::eval_match_topk;
 use crate::index::domain::query::topk::eval_predicable_and_topk;
 use crate::index::domain::query::{query_needs_universe, validate_query};
 use crate::index::domain::storage_error::StorageError;
-use crate::shared_kernel::types::query::{QueryNode, SortMissing};
+use crate::shared_kernel::types::query::{IdsQuery, QueryNode, SortMissing};
 use crate::shared_kernel::types::search::{SearchHit, SearchRequest, SearchResponse};
+
+/// The match-all query: the universe minus nothing.
+fn match_all_query() -> QueryNode {
+    QueryNode::Not(Box::new(QueryNode::Ids(IdsQuery { values: Vec::new() })))
+}
 
 /// The top-level query kind, for slow state-hold logs.
 fn query_kind(query: &QueryNode) -> &'static str {
@@ -54,10 +59,11 @@ impl Engine {
         if req.scoring.is_some() || (req.query.is_some() && req.filter.is_some()) {
             bail!("scoring and filter together with query are not supported yet");
         }
-        // A filter alone is the whole query. It runs the same path as the
-        // same node sent as `query`, and every hit has a null score.
-        if req.query.is_none() && req.filter.is_some() {
-            req.query = req.filter.take();
+        // A filter alone is the whole query, and no `query`, `scoring` and
+        // `filter` means match-all. Both run the same path as the same node
+        // sent as `query`, and every hit has a null score.
+        if req.query.is_none() {
+            req.query = Some(req.filter.take().unwrap_or_else(match_all_query));
             let mut response = self.search_with_query(collection_id, req)?;
             for hit in &mut response.hits {
                 hit.score = None;

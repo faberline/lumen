@@ -136,6 +136,7 @@ mod rig_stateful_adapter;
 mod routed_shard_e2e;
 mod search_all_e2e;
 mod search_filter_only;
+mod search_match_all;
 mod search_page_bounds_e2e;
 mod search_query_optional;
 mod search_responsiveness_e2e;

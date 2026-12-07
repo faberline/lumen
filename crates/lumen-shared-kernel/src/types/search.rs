@@ -38,11 +38,13 @@ impl SearchRequest {
 }
 
 /// `POST /collections/{id}/search` body.
+///
+/// A request with `query`, `scoring` and `filter` all absent means match-all: every document of the collection in external-ID order, each hit with a null score.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchRequest {
-    /// Absent together with absent `scoring` and `filter` is refused with 400
-    /// `query is required` until match-all lands.
+    /// Absent together with absent `scoring` and `filter` means match-all:
+    /// every document in external-ID order, each with a null score.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub query: Option<QueryNode>,
