@@ -536,3 +536,23 @@ fn stale_handle_cannot_record_a_shadow_over_a_newer_operation() {
     assert_eq!(on_disk.operation_id, "op_b");
     assert_eq!(on_disk.shadow_revision, None);
 }
+
+#[test]
+fn clear_shadow_persists_and_reloads_as_none() {
+    let temp = TempDir::new().expect("tempdir");
+    let schema = schema_with_fields("email", "note");
+    let store = RebuildOperationStore::new(temp.path());
+    let mut op = store.begin("coll_cs", "op_1").expect("begin");
+    store
+        .record_shadow(&mut op, schema, 7)
+        .expect("record shadow");
+
+    store.clear_shadow(&mut op).expect("clear shadow");
+
+    let reloaded = RebuildOperationStore::new(temp.path())
+        .load("coll_cs")
+        .expect("load")
+        .expect("operation exists");
+    assert_eq!(reloaded.shadow_target_schema, None);
+    assert_eq!(reloaded.shadow_revision, None);
+}
