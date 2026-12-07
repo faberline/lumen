@@ -166,6 +166,11 @@ impl RebuildOperationStore {
         self.transition(op, move |next| next.record_shadow(target_schema, revision))
     }
 
+    /// Clear the shadow target schema and revision and persist atomically.
+    pub fn clear_shadow(&self, op: &mut RebuildOperation) -> Result<(), RebuildStoreError> {
+        self.transition(op, RebuildOperation::clear_shadow)
+    }
+
     /// Apply one transition to a copy, save the copy, and assign it to `op`
     /// only after the save succeeds. A failed save leaves `op` unchanged, so
     /// the caller can retry the same step.

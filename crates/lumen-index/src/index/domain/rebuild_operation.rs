@@ -91,6 +91,13 @@ impl RebuildOperation {
         Ok(())
     }
 
+    /// Clear the shadow target schema and revision. The phase does not change.
+    pub fn clear_shadow(&mut self) -> Result<(), RebuildError> {
+        self.shadow_target_schema = None;
+        self.shadow_revision = None;
+        Ok(())
+    }
+
     /// Transition from `Pending` to `Streaming`.
     pub fn start_streaming(&mut self) -> Result<(), RebuildError> {
         if self.phase != RebuildPhase::Pending {
