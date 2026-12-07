@@ -10,6 +10,9 @@ use service_k8s::rollout::{plan_rollout, HoldReason, ObservedRollout, RolloutGat
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod fault_tests;
+
 /// Observed status of one member pod.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemberFact {
