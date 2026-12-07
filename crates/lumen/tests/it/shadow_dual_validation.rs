@@ -11,6 +11,7 @@ use lumen::types::{
     FieldValue, IndexItem, IndexRequest, QueryNode, ReplaceDocItem, ReplaceDocsRequest,
     SearchRequest,
 };
+use lumen_index::persistence::infrastructure::rebuild_operation_store::RebuildOperationStore;
 
 fn spec(ft: FieldType) -> FieldSpec {
     FieldSpec {
@@ -198,4 +199,72 @@ fn collection_without_a_shadow_is_unchanged() {
     )
     .unwrap();
     assert_eq!(total(&e, "email"), 1);
+}
+
+/// The generation that refused a write, from its `DualWriteRejected` error.
+fn refused_by(err: &anyhow::Error) -> &'static str {
+    match err.downcast_ref::<StorageError>() {
+        Some(StorageError::DualWriteRejected { generation, .. }) => generation,
+        other => panic!("expected DualWriteRejected, got {other:?}"),
+    }
+}
+
+/// A `users` collection with `email` and `note`, and the rebuild store in `dir`.
+fn engine_with_store(dir: &std::path::Path) -> Engine {
+    let e = Engine::new();
+    e.create_collection("users", schema(&["email", "note"]))
+        .unwrap();
+    e.set_rebuild_store(RebuildOperationStore::new(dir));
+    e
+}
+
+/// The shadow revision recorded on disk for `users`.
+fn stored_shadow_revision(dir: &std::path::Path) -> Option<u64> {
+    RebuildOperationStore::new(dir)
+        .load("users")
+        .unwrap()
+        .unwrap()
+        .shadow_revision
+}
+
+#[test]
+fn restart_keeps_both_revisions() {
+    let dir = tempfile::tempdir().unwrap();
+    let before;
+    {
+        let a = engine_with_store(dir.path());
+        a.begin_shadow("users", "op-1", target(&["email"])).unwrap();
+        let at_begin = stored_shadow_revision(dir.path()).unwrap();
+
+        index_items(&a, vec![item("u1", "email")]).unwrap();
+        before = stored_shadow_revision(dir.path()).unwrap();
+        assert!(
+            before > at_begin,
+            "accepted write must persist a newer revision"
+        );
+
+        // Refused before the restart: `note` by the shadow, `ghost` by Active.
+        let shadow_refused = index_items(&a, vec![item("u2", "note")]).unwrap_err();
+        assert_eq!(refused_by(&shadow_refused), "shadow");
+        let active_refused = index_items(&a, vec![item("u3", "ghost")]).unwrap_err();
+        assert_eq!(refused_by(&active_refused), "active");
+        assert_eq!(stored_shadow_revision(dir.path()), Some(before));
+        drop(a);
+    }
+
+    // Restart: a new engine over the same store, with the accepted write replayed.
+    let b = engine_with_store(dir.path());
+    index_items(&b, vec![item("u1", "email")]).unwrap();
+    assert!(b.resume_shadow("users").unwrap());
+    assert_eq!(stored_shadow_revision(dir.path()), Some(before));
+
+    // The same two writes are refused by the same generations after the restart.
+    let shadow_refused = index_items(&b, vec![item("u2", "note")]).unwrap_err();
+    assert_eq!(refused_by(&shadow_refused), "shadow");
+    let active_refused = index_items(&b, vec![item("u3", "ghost")]).unwrap_err();
+    assert_eq!(refused_by(&active_refused), "active");
+
+    // Active and Shadow still move together: one more accepted write moves both by one.
+    index_items(&b, vec![item("u4", "email")]).unwrap();
+    assert_eq!(stored_shadow_revision(dir.path()), Some(before + 1));
 }

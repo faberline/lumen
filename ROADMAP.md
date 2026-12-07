@@ -206,6 +206,9 @@ release. Search v2 is outside this release, and its activation remains
   status, explicit seal, stale ETag refusal, activation, rollback, retention
   expiry, and cancellation back to active-only writes without acknowledged
   data loss.
+- Current: Dual-write validation against Active and the shadow exists and keeps
+  its revision across a restart (test `restart_keeps_both_revisions`). Seal,
+  ETag activation, rollback and retention are not supported yet (#84).
 - Tracking: [Milestone #13](https://github.com/faberline/lumen/milestone/13).
 
 ### Strict search schema types
