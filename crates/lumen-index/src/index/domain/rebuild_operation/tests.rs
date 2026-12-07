@@ -299,3 +299,17 @@ fn a_new_operation_has_no_shadow_and_a_pending_phase_keeps_it_after_record_shado
     assert_eq!(op.shadow_revision, Some(5));
     assert_eq!(op.phase, RebuildPhase::Pending);
 }
+
+#[test]
+fn clear_shadow_removes_both_fields_and_keeps_the_phase() {
+    let mut op = RebuildOperation::new("c", "o");
+    op.start_streaming().expect("start streaming");
+    let schema = BTreeMap::from([("email".to_string(), keyword_spec())]);
+    op.record_shadow(schema, 5).expect("record shadow");
+
+    op.clear_shadow().expect("clear shadow");
+
+    assert_eq!(op.shadow_target_schema, None);
+    assert_eq!(op.shadow_revision, None);
+    assert_eq!(op.phase, RebuildPhase::Streaming);
+}

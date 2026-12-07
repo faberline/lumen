@@ -253,7 +253,7 @@ fn no_shadow_takes_the_old_path() {
     assert!(e.shadows.lock().unwrap().is_empty());
 
     e.begin_shadow("users", "op-1", email_only()).unwrap();
-    assert!(e.end_shadow("users"));
+    assert!(e.end_shadow("users").unwrap());
     index_kw(&e, "users", "u2");
 
     assert!(e.shadows.lock().unwrap().is_empty());
