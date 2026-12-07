@@ -1,7 +1,20 @@
 use std::time::Duration;
 
 use crate::app::observability::metrics::labels::{ApplyKind, CoordinatorStage, MergeStep};
+use crate::app::observability::metrics::search::DEFAULT_SLOW_QUERY_THRESHOLD_MS;
 use crate::app::observability::metrics::Metrics;
+
+#[test]
+fn explicit_slow_query_threshold_ignores_the_env_var() {
+    // Takes no lock and sets no env var: the threshold is passed in.
+    let m = Metrics::with_slow_query_threshold_ms(0);
+    m.observe_search(Duration::from_millis(7));
+    assert_eq!(m.slow_queries_total.get(), 1);
+
+    let m = Metrics::with_slow_query_threshold_ms(DEFAULT_SLOW_QUERY_THRESHOLD_MS);
+    m.observe_search(Duration::from_millis(7));
+    assert_eq!(m.slow_queries_total.get(), 0);
+}
 
 #[test]
 fn coordinator_stage_histogram_renders_kind_and_stage_labels() {
@@ -132,7 +145,7 @@ fn storage_degraded_marks_and_clears() {
 /// (`lumen_claim_observability_prometheus_metrics`) depends on.
 #[test]
 fn render_is_byte_identical_to_pre_refactor_capture() {
-    let m = Metrics::new();
+    let m = Metrics::with_slow_query_threshold_ms(DEFAULT_SLOW_QUERY_THRESHOLD_MS);
     m.incr_index(3, 100);
     m.observe_search(Duration::from_millis(7));
     m.observe_search(Duration::from_millis(9));

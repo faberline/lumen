@@ -304,16 +304,20 @@ pub struct Metrics {
 }
 
 impl Metrics {
-    pub fn new() -> Self {
+    /// Build a registry with an explicit slow-query threshold; `new` reads it
+    /// from `LUMEN_SLOW_QUERY_MS`.
+    pub(crate) fn with_slow_query_threshold_ms(threshold_ms: u64) -> Self {
         let metrics = Self::default();
         // #2475: seed the "never touched by the raft poller" sentinel;
         // every other field's `Default` (0) is already the right initial
         // value.
         metrics.raft_shard.set(NOT_RAFT);
-        // #2519: resolve `LUMEN_SLOW_QUERY_MS` once at construction time.
+        // #2519: the slow-query threshold is resolved once at construction time.
+        metrics.slow_query_threshold_ms.set(threshold_ms);
         metrics
-            .slow_query_threshold_ms
-            .set(slow_query_threshold_ms_from_env());
-        metrics
+    }
+
+    pub fn new() -> Self {
+        Self::with_slow_query_threshold_ms(slow_query_threshold_ms_from_env())
     }
 }
