@@ -66,6 +66,10 @@ pub struct Engine {
     /// #664: open shadow generations, one per collection id. Validation-only.
     pub(super) shadows:
         Mutex<BTreeMap<String, crate::index::domain::shadow_generation::ShadowGeneration>>,
+    /// #712: durable store of the shadow, None = in-memory only.
+    pub(super) rebuild_store: Mutex<
+        Option<crate::persistence::infrastructure::rebuild_operation_store::RebuildOperationStore>,
+    >,
     // Release metadata charges only after the live state has dropped.
     pub(super) changes: crate::index::application::admission::record_reservation::EngineChanges,
     pub(crate) layer_maintenance: Arc<crate::persistence::application::capacity::Registry>,

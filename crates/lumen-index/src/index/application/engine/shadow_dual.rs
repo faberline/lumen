@@ -102,12 +102,17 @@ impl Engine {
                         .get(collection_id.as_str())
                         .map(|coll| coll.data_version)
                 };
+                let mut persisted = Ok(());
                 if let (Some(revision), Some(shadow)) =
                     (active_revision, shadows.get_mut(&collection_id))
                 {
                     shadow.state.revision = revision;
+                    // #712: the new shadow revision is durable before the caller sees the write.
+                    persisted = self.persist_shadow_revision(&collection_id, revision);
                 }
-                outcome
+                let outcome = outcome?;
+                persisted?;
+                Ok(outcome)
             }
         }
     }

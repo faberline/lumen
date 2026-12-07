@@ -4,6 +4,9 @@ use super::*;
 use crate::index::application::engine::tests::{index_kw, item, kw_only_schema};
 use crate::index::domain::field_index::FieldIndex;
 use crate::index::domain::storage_error::StorageError;
+use crate::persistence::infrastructure::rebuild_operation_store::{
+    RebuildOperationStore, RebuildStoreError,
+};
 use crate::shared_kernel::types::document::{
     BatchUnindexDocsRequest, FieldValue, IndexRequest, ReplaceDocItem, ReplaceDocsRequest,
 };
@@ -82,10 +85,10 @@ fn end_shadow_returns_true_once_then_false() {
     e.create_collection("users", kw_only_schema()).unwrap();
     e.begin_shadow("users", "op-1", target_schema()).unwrap();
 
-    assert!(e.end_shadow("users"));
-    assert!(!e.end_shadow("users"));
+    assert!(e.end_shadow("users").unwrap());
+    assert!(!e.end_shadow("users").unwrap());
     assert!(e.shadows.lock().unwrap().is_empty());
-    assert!(!Engine::new().end_shadow("users"));
+    assert!(!Engine::new().end_shadow("users").unwrap());
 }
 
 /// Runs the write calls of the comparison on `e` and returns each result as text.
@@ -178,4 +181,179 @@ fn writes_behave_the_same_with_and_without_a_shadow() {
         active_revision(&shadowed, "users"),
         "the shadow revision follows the active revision"
     );
+}
+
+/// Active schema: `email` and a second keyword field `note`.
+fn two_field_schema() -> crate::shared_kernel::types::schema::CreateCollectionRequest {
+    let mut req = kw_only_schema();
+    req.fields.insert("note".into(), email_spec());
+    req
+}
+
+/// The keyword spec of the `email` field of the test collection, normalized.
+fn email_spec() -> FieldSpec {
+    kw_only_schema().fields["email"].clone().normalize()
+}
+
+/// Shadow target: `email` only, so a `note` write is refused by the shadow.
+fn email_only() -> BTreeMap<String, FieldSpec> {
+    target_schema()
+}
+
+fn shadow_revision(e: &Engine, collection_id: &str) -> u64 {
+    e.shadows.lock().unwrap()[collection_id].state.revision
+}
+
+fn rejected_generation(err: &anyhow::Error) -> &'static str {
+    match err.downcast_ref::<StorageError>() {
+        Some(StorageError::DualWriteRejected { generation, .. }) => generation,
+        other => panic!("expected DualWriteRejected, got {other:?}"),
+    }
+}
+
+fn index_field(
+    e: &Engine,
+    eid: &str,
+    field: &str,
+    value: &str,
+) -> anyhow::Result<crate::shared_kernel::types::document::IndexResponse> {
+    e.index(
+        "users",
+        IndexRequest {
+            items: vec![item(eid, field, FieldValue::String(value.into()))],
+            request_id: None,
+        },
+    )
+}
+
+/// A store in `dir` wired into a new engine, with `users` created.
+fn engine_with_store(
+    dir: &std::path::Path,
+    schema: crate::shared_kernel::types::schema::CreateCollectionRequest,
+) -> Engine {
+    let e = Engine::new();
+    e.create_collection("users", schema).unwrap();
+    e.set_rebuild_store(RebuildOperationStore::new(dir));
+    e
+}
+
+#[test]
+fn resume_restores_the_shadow_revision_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let before;
+    {
+        let a = engine_with_store(dir.path(), kw_only_schema());
+        a.begin_shadow("users", "op-1", target_schema()).unwrap();
+        index_kw(&a, "users", "u1");
+        before = shadow_revision(&a, "users");
+    }
+    let b = engine_with_store(dir.path(), kw_only_schema());
+    index_kw(&b, "users", "u1");
+
+    assert!(b.resume_shadow("users").unwrap());
+
+    let shadows = b.shadows.lock().unwrap();
+    let shadow = &shadows["users"];
+    assert_eq!(shadow.state.revision, before);
+    assert_eq!(shadow.state.revision, active_revision(&b, "users"));
+    assert_eq!(shadow.operation_id, "op-1");
+    assert_eq!(shadow.target_schema, target_schema());
+}
+
+#[test]
+fn a_refused_write_is_refused_by_the_same_generation_after_resume() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let a = engine_with_store(dir.path(), two_field_schema());
+        a.begin_shadow("users", "op-1", email_only()).unwrap();
+        let shadow_before = index_field(&a, "u1", "note", "x").unwrap_err();
+        assert_eq!(rejected_generation(&shadow_before), "shadow");
+        let active_before = index_field(&a, "u2", "ghost", "x").unwrap_err();
+        assert_eq!(rejected_generation(&active_before), "active");
+    }
+    let b = engine_with_store(dir.path(), two_field_schema());
+    assert!(b.resume_shadow("users").unwrap());
+
+    let shadow_refused = index_field(&b, "u1", "note", "x").unwrap_err();
+    assert_eq!(rejected_generation(&shadow_refused), "shadow");
+    let active_refused = index_field(&b, "u2", "ghost", "x").unwrap_err();
+    assert_eq!(rejected_generation(&active_refused), "active");
+}
+
+#[test]
+fn an_unpersisted_revision_would_resume_stale() {
+    let dir = tempfile::tempdir().unwrap();
+    let revision_at_begin;
+    let before;
+    {
+        let a = engine_with_store(dir.path(), kw_only_schema());
+        a.begin_shadow("users", "op-1", target_schema()).unwrap();
+        revision_at_begin = shadow_revision(&a, "users");
+        index_kw(&a, "users", "u1");
+        before = shadow_revision(&a, "users");
+    }
+    assert!(before > revision_at_begin);
+    let on_disk = RebuildOperationStore::new(dir.path())
+        .load("users")
+        .unwrap()
+        .unwrap();
+    assert_eq!(on_disk.shadow_revision, Some(before));
+}
+
+#[test]
+fn begin_shadow_with_a_store_records_the_schema_and_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine_with_store(dir.path(), kw_only_schema());
+    index_kw(&e, "users", "u1");
+    let active = active_revision(&e, "users");
+
+    e.begin_shadow("users", "op-1", target_schema()).unwrap();
+
+    let on_disk = RebuildOperationStore::new(dir.path())
+        .load("users")
+        .unwrap()
+        .unwrap();
+    assert_eq!(on_disk.shadow_target_schema, Some(target_schema()));
+    assert_eq!(on_disk.shadow_revision, Some(active));
+}
+
+#[test]
+fn begin_shadow_with_a_competing_operation_is_refused_and_opens_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine_with_store(dir.path(), kw_only_schema());
+    RebuildOperationStore::new(dir.path())
+        .begin("users", "other-op")
+        .unwrap();
+
+    let err = e
+        .begin_shadow("users", "op-1", target_schema())
+        .unwrap_err();
+
+    assert!(matches!(
+        err.downcast_ref::<RebuildStoreError>(),
+        Some(RebuildStoreError::Conflict { .. })
+    ));
+    assert!(!e.shadows.lock().unwrap().contains_key("users"));
+}
+
+#[test]
+fn end_shadow_clears_the_record_so_resume_returns_false() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let a = engine_with_store(dir.path(), kw_only_schema());
+        a.begin_shadow("users", "op-1", target_schema()).unwrap();
+        assert!(a.end_shadow("users").unwrap());
+    }
+    let b = engine_with_store(dir.path(), kw_only_schema());
+
+    assert!(!b.resume_shadow("users").unwrap());
+}
+
+#[test]
+fn resume_shadow_returns_false_with_no_store_or_no_record() {
+    assert!(!Engine::new().resume_shadow("users").unwrap());
+
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine_with_store(dir.path(), kw_only_schema());
+    assert!(!e.resume_shadow("users").unwrap());
 }
