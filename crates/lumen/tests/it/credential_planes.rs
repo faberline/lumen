@@ -13,7 +13,7 @@ use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::prelude::*;
 
 use lumen::api::{router, AppState};
-use lumen::auth::{AuthConfig, LumenVerifier};
+use lumen::auth::{AuthConfig, LumenVerifier, RUNTIMES_RESOURCE, RUNTIME_VERB};
 use lumen::storage::Engine;
 use service_auth::k8s::{
     AccessReviewOutcome, ResourceAttributes, ReviewBackend, ReviewError, ReviewedIdentity,
@@ -53,10 +53,20 @@ impl ReviewBackend for Reviewer {
 
     async fn review_access(
         &self,
-        _identity: &ReviewedIdentity,
-        _attributes: &ResourceAttributes,
+        identity: &ReviewedIdentity,
+        attributes: &ResourceAttributes,
     ) -> Result<AccessReviewOutcome, ReviewError> {
-        Ok(AccessReviewOutcome::deny("no grant"))
+        // The serving runtime is the unit of grant under managed auth (#488):
+        // the KSA holds `use` on the default runtime name and nothing else.
+        let runtime_use = identity.username == KSA_USER
+            && attributes.resource == RUNTIMES_RESOURCE
+            && attributes.name.as_deref() == Some("lumen")
+            && attributes.verb == RUNTIME_VERB;
+        Ok(if runtime_use {
+            AccessReviewOutcome::allow()
+        } else {
+            AccessReviewOutcome::deny("no grant")
+        })
     }
 }
 
