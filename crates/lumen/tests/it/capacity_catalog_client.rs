@@ -54,6 +54,18 @@ fn recording_client(catalog_status: StatusCode) -> (Client, RecordedRequests) {
                         "metadata": {"name": "auth-delegation"}
                     }),
                 )
+            } else if method == "GET" && path.contains("persistentvolumeclaims") {
+                // #33: the retained-PVC list of the namespace. No PVC here, so
+                // the takeover check passes and the plan goes on as before.
+                (
+                    StatusCode::OK,
+                    json!({
+                        "apiVersion": "v1",
+                        "kind": "PersistentVolumeClaimList",
+                        "metadata": {},
+                        "items": []
+                    }),
+                )
             } else {
                 (
                     catalog_status,
