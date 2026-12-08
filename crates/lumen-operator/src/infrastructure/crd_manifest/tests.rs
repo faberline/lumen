@@ -179,3 +179,12 @@ fn the_lumen_crd_offers_the_placement_provider_enum() {
         "provider must be optional: {required}"
     );
 }
+
+/// The activation state is part of the status contract (#503): the schema
+/// must declare it, so the API server keeps it.
+#[test]
+fn crd_declares_the_capability_activation_status() {
+    let yaml = lumen_crd_yaml();
+    assert!(yaml.contains("capabilityActivation"), "{yaml}");
+    assert!(yaml.contains("compatibilityFinalized"), "{yaml}");
+}
