@@ -8,12 +8,12 @@ kind: Deployment
 metadata:
   name: REPLACE_ME__CLIENT_DEPLOYMENT
   labels:
-    lumen.axiom.dev/client-template-version: "0.6.2"
+    lumen.axiom.dev/client-template-version: "0.6.3"
 spec:
   template:
     metadata:
       labels:
-        lumen.axiom.dev/client-template-version: "0.6.2"
+        lumen.axiom.dev/client-template-version: "0.6.3"
     spec:
       serviceAccountName: REPLACE_ME__CLIENT_KSA
       automountServiceAccountToken: false
