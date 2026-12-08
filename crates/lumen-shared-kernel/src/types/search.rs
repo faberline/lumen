@@ -183,6 +183,55 @@ pub struct SearchHit {
     pub score: Option<f32>,
 }
 
+/// Whether [`TotalHits::value`] is the exact count or a lower bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TotalRelation {
+    /// `value` is the exact number of matches.
+    Eq,
+    /// `value` is a lower bound: there are at least this many matches.
+    Gte,
+}
+
+/// The match count of a search as a value and a relation. `value` is the
+/// decimal string of a `u64`, so a count above 2^53 keeps every digit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TotalHits {
+    pub value: String,
+    pub relation: TotalRelation,
+}
+
+impl TotalHits {
+    /// The `total_hits` of a search. `complete` is true when the engine knows
+    /// that `total` counted every match. `None` for [`TrackTotal::None`].
+    pub fn from_count(total: u64, track: TrackTotal, complete: bool) -> Option<TotalHits> {
+        match track {
+            TrackTotal::None => None,
+            TrackTotal::Exact => Some(TotalHits {
+                value: total.to_string(),
+                relation: TotalRelation::Eq,
+            }),
+            TrackTotal::UpTo { limit } => {
+                if total > limit {
+                    Some(TotalHits {
+                        value: limit.to_string(),
+                        relation: TotalRelation::Gte,
+                    })
+                } else {
+                    Some(TotalHits {
+                        value: total.to_string(),
+                        relation: if complete {
+                            TotalRelation::Eq
+                        } else {
+                            TotalRelation::Gte
+                        },
+                    })
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct SearchResponse {
     pub hits: Vec<SearchHit>,
@@ -195,6 +244,9 @@ pub struct SearchResponse {
     /// engine answered when `took_ms` rounds to 0.
     #[serde(default)]
     pub took_us: u64,
+    /// The match count with its relation. `null` when `track_total` is `none`.
+    #[serde(default)]
+    pub total_hits: Option<TotalHits>,
 }
 
 /// `POST /collections/{id}/search:all` body. This is an explicitly expensive
@@ -485,5 +537,84 @@ mod tests {
         })
         .unwrap();
         assert_eq!(none, r#"{"external_id":"a","score":null}"#);
+    }
+
+    #[test]
+    fn total_exact_is_eq() {
+        assert_eq!(
+            TotalHits::from_count(3, TrackTotal::Exact, true),
+            Some(TotalHits {
+                value: "3".into(),
+                relation: TotalRelation::Eq
+            })
+        );
+    }
+
+    #[test]
+    fn total_up_to_past_bound_is_gte() {
+        // Negative control: this fails if the code reports `Eq` past the bound.
+        assert_eq!(
+            TotalHits::from_count(5, TrackTotal::UpTo { limit: 2 }, true),
+            Some(TotalHits {
+                value: "2".into(),
+                relation: TotalRelation::Gte
+            })
+        );
+    }
+
+    #[test]
+    fn total_up_to_within_bound_follows_complete() {
+        assert_eq!(
+            TotalHits::from_count(3, TrackTotal::UpTo { limit: 10 }, true),
+            Some(TotalHits {
+                value: "3".into(),
+                relation: TotalRelation::Eq
+            })
+        );
+        assert_eq!(
+            TotalHits::from_count(3, TrackTotal::UpTo { limit: 10 }, false),
+            Some(TotalHits {
+                value: "3".into(),
+                relation: TotalRelation::Gte
+            })
+        );
+    }
+
+    #[test]
+    fn total_none_is_null() {
+        assert_eq!(TotalHits::from_count(7, TrackTotal::None, true), None);
+        let resp = SearchResponse {
+            hits: vec![],
+            total: 7,
+            cursor: None,
+            took_ms: 0,
+            took_us: 0,
+            total_hits: None,
+        };
+        let value = serde_json::to_value(&resp).expect("serialize");
+        assert_eq!(value["total_hits"], serde_json::Value::Null);
+        assert_eq!(value["total"], serde_json::json!(7));
+    }
+
+    #[test]
+    fn total_above_2_pow_53_is_string() {
+        let hits = TotalHits {
+            value: "9007199254740993".into(),
+            relation: TotalRelation::Eq,
+        };
+        assert_eq!(
+            serde_json::to_string(&hits).expect("serialize"),
+            r#"{"value":"9007199254740993","relation":"eq"}"#
+        );
+        let exact = TotalHits::from_count(9_007_199_254_740_993, TrackTotal::Exact, true)
+            .expect("exact count");
+        assert_eq!(exact.value, "9007199254740993");
+    }
+
+    #[test]
+    fn total_hits_missing_key_parses() {
+        let resp: SearchResponse =
+            serde_json::from_str(r#"{"hits":[],"total":0,"took_ms":0}"#).expect("parse");
+        assert_eq!(resp.total_hits, None);
     }
 }

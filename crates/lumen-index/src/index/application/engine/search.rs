@@ -34,7 +34,7 @@ use crate::index::domain::query::topk::eval_predicable_and_topk;
 use crate::index::domain::query::{query_needs_universe, validate_query};
 use crate::index::domain::storage_error::StorageError;
 use crate::shared_kernel::types::query::{IdsQuery, QueryNode, SortMissing};
-use crate::shared_kernel::types::search::{SearchHit, SearchRequest, SearchResponse};
+use crate::shared_kernel::types::search::{SearchHit, SearchRequest, SearchResponse, TotalHits};
 
 /// The match-all query: the universe minus nothing.
 fn match_all_query() -> QueryNode {
@@ -212,6 +212,8 @@ impl Engine {
                         })
                         .collect();
                     let total = hits.len() as u64; // lower bound (track_total=false)
+                    let total_hits =
+                        TotalHits::from_count(total, req.track_total, hits.len() < want);
                     let el = start.elapsed();
                     let took_ms = el.as_millis() as u64;
                     self.metrics.observe_search(el);
@@ -221,6 +223,7 @@ impl Engine {
                         cursor: None,
                         took_ms,
                         took_us: el.as_micros() as u64,
+                        total_hits,
                     };
                     coll.cache_search_response(cache_key.clone(), &response);
                     return Ok(response);
@@ -278,12 +281,14 @@ impl Engine {
             let el = start.elapsed();
             let took_ms = el.as_millis() as u64;
             self.metrics.observe_search(el);
+            let total_hits = TotalHits::from_count(total, req.track_total, true);
             let response = SearchResponse {
                 hits,
                 total,
                 cursor,
                 took_ms,
                 took_us: el.as_micros() as u64,
+                total_hits,
             };
             coll.cache_search_response(cache_key.clone(), &response);
             return Ok(response);
@@ -312,12 +317,14 @@ impl Engine {
                 let el = start.elapsed();
                 let took_ms = el.as_millis() as u64;
                 self.metrics.observe_search(el);
+                let total_hits = TotalHits::from_count(total, req.track_total, true);
                 let response = SearchResponse {
                     hits,
                     total,
                     cursor,
                     took_ms,
                     took_us: el.as_micros() as u64,
+                    total_hits,
                 };
                 coll.cache_search_response(cache_key.clone(), &response);
                 return Ok(response);
@@ -395,12 +402,14 @@ impl Engine {
             let el = start.elapsed();
             let took_ms = el.as_millis() as u64;
             self.metrics.observe_search(el);
+            let total_hits = TotalHits::from_count(total, req.track_total, true);
             let response = SearchResponse {
                 hits,
                 total,
                 cursor,
                 took_ms,
                 took_us: el.as_micros() as u64,
+                total_hits,
             };
             coll.cache_search_response(cache_key.clone(), &response);
             return Ok(response);
@@ -566,12 +575,18 @@ impl Engine {
         let el = start.elapsed();
         let took_ms = el.as_millis() as u64;
         self.metrics.observe_search(el);
+        let total_hits = TotalHits::from_count(
+            total,
+            req.track_total,
+            offset == 0 && limit > 0 && hits.len() < limit,
+        );
         let response = SearchResponse {
             hits,
             total,
             cursor,
             took_ms,
             took_us: el.as_micros() as u64,
+            total_hits,
         };
         coll.cache_search_response(cache_key, &response);
         Ok(response)

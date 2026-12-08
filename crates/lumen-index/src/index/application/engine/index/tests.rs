@@ -5,7 +5,9 @@ use crate::index::application::engine::tests::{build_users_schema, item};
 use crate::index::application::engine::Engine;
 use crate::shared_kernel::types::document::{FieldValue, IndexRequest};
 use crate::shared_kernel::types::query::{MatchOp, MatchQuery, QueryNode, TermQuery};
-use crate::shared_kernel::types::search::{SearchRequest, TrackTotal};
+use crate::shared_kernel::types::search::{
+    SearchRequest, SearchResponse, TotalHits, TotalRelation, TrackTotal,
+};
 
 #[test]
 fn duplicate_field_in_one_index_request_is_replacement() {
@@ -212,4 +214,81 @@ fn up_to_total_is_a_lower_bound_exact_total_is_full() {
         "none total {}",
         none.total
     );
+}
+
+fn total_hits_engine_with_50_matches() -> Engine {
+    let e = Engine::new();
+    e.create_collection("users", build_users_schema()).unwrap();
+    let items: Vec<_> = (0..50)
+        .map(|i| {
+            item(
+                &format!("u{i:02}"),
+                "bio",
+                FieldValue::String("shared token".into()),
+            )
+        })
+        .collect();
+    e.index(
+        "users",
+        IndexRequest {
+            items,
+            request_id: None,
+        },
+    )
+    .unwrap();
+    e
+}
+
+fn total_hits_search(e: &Engine, track_total: TrackTotal) -> SearchResponse {
+    e.search(
+        "users",
+        SearchRequest {
+            query: Some(QueryNode::Match(MatchQuery {
+                field: "bio".into(),
+                text: "token".into(),
+                op: MatchOp::Or,
+            })),
+            limit: 20,
+            offset: 0,
+            cursor: None,
+            routing_key: None,
+            sort: None,
+            track_total,
+            collapse: None,
+            scoring: None,
+            filter: None,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn engine_total_hits_exact_is_eq_with_the_full_count() {
+    let e = total_hits_engine_with_50_matches();
+    let resp = total_hits_search(&e, TrackTotal::Exact);
+    assert_eq!(resp.total, 50);
+    assert_eq!(
+        resp.total_hits,
+        Some(TotalHits {
+            value: "50".into(),
+            relation: TotalRelation::Eq
+        })
+    );
+}
+
+#[test]
+fn engine_total_hits_up_to_past_bound_is_gte() {
+    // Negative control: this fails if the engine reports `eq` past the bound.
+    let e = total_hits_engine_with_50_matches();
+    let resp = total_hits_search(&e, TrackTotal::UpTo { limit: 5 });
+    assert_eq!(resp.hits.len(), 20);
+    assert_eq!(
+        resp.total_hits,
+        Some(TotalHits {
+            value: "5".into(),
+            relation: TotalRelation::Gte
+        })
+    );
+    let none = total_hits_search(&e, TrackTotal::None);
+    assert_eq!(none.total_hits, None);
 }
