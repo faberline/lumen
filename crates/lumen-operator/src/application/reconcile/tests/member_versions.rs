@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use lumen_index::index::domain::capability_report::SEARCH_FACETS_V1;
+use serde_json::json;
 use service_k8s::{ManagedService, ReadyFacts};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -10,6 +12,7 @@ use crate::application::reconcile::member_versions::{
 use crate::application::reconcile::shard_usage::cache_key;
 use crate::application::reconcile::tests::hpa::hpa_test_lumen;
 use crate::domain::lumen_spec::member_versions::MemberVersionReport;
+use crate::domain::lumen_spec::status::{LumenCapabilityActivationStatus, LumenStatus};
 
 fn fresh(name: &str, compat: &str) -> MemberVersionReport {
     MemberVersionReport {
@@ -153,5 +156,142 @@ fn pod_version_urls_follow_the_statefulset_pod_names() {
             "search-0".to_string(),
             "http://search-0.search-headless.ns1.svc.cluster.local:7373/version".to_string()
         )
+    );
+}
+
+fn fresh_with(name: &str, capabilities: &[&str]) -> MemberVersionReport {
+    MemberVersionReport {
+        name: name.to_string(),
+        version: "0.7.0".to_string(),
+        capabilities: capabilities.iter().map(|c| c.to_string()).collect(),
+        compatibility_version: "0.2".to_string(),
+        observed_at_secs: now_secs(),
+    }
+}
+
+#[test]
+fn status_patch_records_the_activation_state_of_a_converged_fleet() {
+    let lumen = hpa_test_lumen("search", "acme-activation-ok", 2, 1);
+    record_member_reports(
+        &cache_key(&lumen),
+        vec![
+            fresh_with("search-0", &[SEARCH_FACETS_V1]),
+            fresh_with("search-1", &[SEARCH_FACETS_V1]),
+        ],
+    );
+
+    let patch = lumen.status_patch(&ReadyFacts::new(HashMap::new()));
+    let activation = &patch["status"]["capabilityActivation"];
+    assert_eq!(
+        activation["activeCapabilities"],
+        json!([SEARCH_FACETS_V1]),
+        "{patch}"
+    );
+    assert_eq!(activation["compatibilityFinalized"], true, "{patch}");
+    assert_eq!(activation["generation"], 2, "{patch}");
+    assert!(
+        activation["refusal"].is_null() && activation.get("refusal").is_some(),
+        "{patch}"
+    );
+}
+
+#[test]
+fn status_patch_clears_a_resolved_refusal() {
+    let mut lumen = hpa_test_lumen("search", "acme-activation-cleared", 2, 1);
+    lumen.status = Some(LumenStatus {
+        capability_activation: Some(LumenCapabilityActivationStatus {
+            generation: 1,
+            compatibility_finalized: true,
+            refusal: Some(
+                "capability `search_facets_v1` is not supported by every expected member with a fresh report"
+                    .into(),
+            ),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    record_member_reports(
+        &cache_key(&lumen),
+        vec![
+            fresh_with("search-0", &[SEARCH_FACETS_V1]),
+            fresh_with("search-1", &[SEARCH_FACETS_V1]),
+        ],
+    );
+
+    let patch = lumen.status_patch(&ReadyFacts::new(HashMap::new()));
+    let activation = &patch["status"]["capabilityActivation"];
+    assert_eq!(
+        activation["activeCapabilities"],
+        json!([SEARCH_FACETS_V1]),
+        "{patch}"
+    );
+    assert_eq!(activation["generation"], 2, "{patch}");
+    // A merge patch keeps an absent key, so the resolved refusal must be sent as null.
+    assert!(
+        activation["refusal"].is_null() && activation.get("refusal").is_some(),
+        "{patch}"
+    );
+}
+
+#[test]
+fn status_patch_refuses_a_mixed_version_fleet() {
+    let lumen = hpa_test_lumen("search", "acme-activation-mixed", 2, 1);
+    record_member_reports(
+        &cache_key(&lumen),
+        vec![
+            fresh_with("search-0", &[SEARCH_FACETS_V1]),
+            fresh_with("search-1", &[]),
+        ],
+    );
+
+    let patch = lumen.status_patch(&ReadyFacts::new(HashMap::new()));
+    let activation = &patch["status"]["capabilityActivation"];
+    assert_eq!(activation["activeCapabilities"], json!([]), "{patch}");
+    assert_eq!(activation["generation"], 1, "{patch}");
+    assert_eq!(
+        activation["refusal"],
+        "capability `search_facets_v1` is not supported by every expected member with a fresh report",
+        "{patch}"
+    );
+}
+
+#[test]
+fn status_patch_has_no_activation_without_reports() {
+    let lumen = hpa_test_lumen("search", "acme-activation-none", 2, 1);
+
+    let patch = lumen.status_patch(&ReadyFacts::new(HashMap::new()));
+    assert!(
+        patch["status"].get("capabilityActivation").is_none(),
+        "{patch}"
+    );
+}
+
+#[test]
+fn status_patch_continues_from_the_stored_activation_status() {
+    let mut lumen = hpa_test_lumen("search", "acme-activation-stored", 2, 1);
+    lumen.status = Some(LumenStatus {
+        capability_activation: Some(LumenCapabilityActivationStatus {
+            generation: 5,
+            active_capabilities: vec![SEARCH_FACETS_V1.to_string()],
+            compatibility_finalized: true,
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    record_member_reports(
+        &cache_key(&lumen),
+        vec![
+            fresh_with("search-0", &[SEARCH_FACETS_V1]),
+            fresh_with("search-1", &[SEARCH_FACETS_V1]),
+        ],
+    );
+
+    let patch = lumen.status_patch(&ReadyFacts::new(HashMap::new()));
+    let activation = &patch["status"]["capabilityActivation"];
+    assert_eq!(activation["generation"], 5, "{patch}");
+    assert_eq!(
+        activation["activeCapabilities"],
+        json!([SEARCH_FACETS_V1]),
+        "{patch}"
     );
 }

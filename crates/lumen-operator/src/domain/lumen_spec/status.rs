@@ -53,6 +53,33 @@ pub struct LumenStatus {
     /// slice 1a). A missing or stale member never raises it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective_compatibility_version: Option<String>,
+    /// The capability activation state of the fleet. Absent until a member
+    /// has reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capability_activation: Option<LumenCapabilityActivationStatus>,
+}
+
+/// The capability activation state of a fleet, as the status stores it.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LumenCapabilityActivationStatus {
+    /// The generation of the activation state. Each change advances it by one.
+    #[serde(default)]
+    pub generation: u64,
+    /// The capabilities that every expected member supports and that are active.
+    #[serde(default)]
+    pub active_capabilities: Vec<String>,
+    /// Whether the effective compatibility version is finalized.
+    #[serde(default)]
+    pub compatibility_finalized: bool,
+    /// Whether the durable format is finalized.
+    #[serde(default)]
+    pub durable_format_finalized: bool,
+    /// The stable refusal text of the last refused activation step, if any.
+    /// Sent as `null` when there is none: a merge patch keeps an absent key,
+    /// so a resolved refusal would otherwise stay in the stored status.
+    #[serde(default)]
+    pub refusal: Option<String>,
 }
 
 /// One fleet member's reported version (#248 slice 1a).

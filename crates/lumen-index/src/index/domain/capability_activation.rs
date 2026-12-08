@@ -42,6 +42,23 @@ impl ActivationState {
         Self::default()
     }
 
+    /// Rebuild a state from its stored parts (for example a status that a
+    /// reconcile read back). The parts are taken as they are: no rule is
+    /// checked here, so the next operation still checks the generation.
+    pub fn from_parts(
+        generation: u64,
+        active: impl IntoIterator<Item = String>,
+        compatibility_finalized: bool,
+        durable_format_finalized: bool,
+    ) -> Self {
+        Self {
+            generation,
+            active: active.into_iter().collect(),
+            compatibility_finalized,
+            durable_format_finalized,
+        }
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation
     }

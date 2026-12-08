@@ -722,6 +722,39 @@ spec:
             description: Status subresource, written back by the reconcile loop.
             nullable: true
             properties:
+              capabilityActivation:
+                description: |-
+                  The capability activation state of the fleet. Absent until a member
+                  has reported.
+                nullable: true
+                properties:
+                  activeCapabilities:
+                    default: []
+                    description: The capabilities that every expected member supports and that are active.
+                    items:
+                      type: string
+                    type: array
+                  compatibilityFinalized:
+                    default: false
+                    description: Whether the effective compatibility version is finalized.
+                    type: boolean
+                  durableFormatFinalized:
+                    default: false
+                    description: Whether the durable format is finalized.
+                    type: boolean
+                  generation:
+                    default: 0
+                    description: The generation of the activation state. Each change advances it by one.
+                    type: integer
+                    minimum: 0.0
+                  refusal:
+                    description: |-
+                      The stable refusal text of the last refused activation step, if any.
+                      Sent as `null` when there is none: a merge patch keeps an absent key,
+                      so a resolved refusal would otherwise stay in the stored status.
+                    nullable: true
+                    type: string
+                type: object
               capacity:
                 description: Data-plane capacity status.
                 nullable: true
