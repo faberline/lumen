@@ -145,13 +145,13 @@ async fn reconcile_plan_native_selector_skips_catalog_and_preserves_placement() 
 }
 
 #[tokio::test]
-async fn reconcile_plan_empty_selector_keeps_catalog_failure_on_legacy_path() {
+async fn reconcile_plan_empty_selector_carries_catalog_refusal_in_the_plan() {
     let (client, requests) = recording_client(StatusCode::NOT_FOUND);
     let lumen = reconcile_lumen(json!({}));
-    let error = match lumen.reconcile_plan(client).await {
-        Ok(_) => panic!("empty selector must require the catalog"),
-        Err(error) => error,
-    };
+    let plan = lumen
+        .reconcile_plan(client)
+        .await
+        .expect("a missing catalog is a verdict, not an error");
     let seen = requests.lock().unwrap().clone();
     assert!(seen.iter().any(|(method, _)| method == "PATCH"));
     assert!(
@@ -159,13 +159,14 @@ async fn reconcile_plan_empty_selector_keeps_catalog_failure_on_legacy_path() {
             .any(|(method, path)| method == "GET" && path.contains("configmaps")),
         "legacy path must GET the catalog: {seen:?}"
     );
-    assert!(error
-        .to_string()
-        .contains("failed to read capacity catalog ConfigMap"));
+    assert!(
+        plan.children().is_empty(),
+        "a refused capacity renders no children"
+    );
 }
 
 #[tokio::test]
-async fn reconcile_plan_tolerations_only_keeps_catalog_failure_on_legacy_path() {
+async fn reconcile_plan_tolerations_only_carries_catalog_refusal_in_the_plan() {
     let (client, requests) = recording_client(StatusCode::NOT_FOUND);
     let lumen = reconcile_lumen(json!({
         "tolerations": [{
@@ -175,10 +176,10 @@ async fn reconcile_plan_tolerations_only_keeps_catalog_failure_on_legacy_path() 
             "effect": "NoSchedule"
         }]
     }));
-    let error = match lumen.reconcile_plan(client).await {
-        Ok(_) => panic!("tolerations-only placement must require the catalog"),
-        Err(error) => error,
-    };
+    let plan = lumen
+        .reconcile_plan(client)
+        .await
+        .expect("a missing catalog is a verdict, not an error");
     let seen = requests.lock().unwrap().clone();
     assert!(seen.iter().any(|(method, _)| method == "PATCH"));
     assert!(
@@ -186,22 +187,23 @@ async fn reconcile_plan_tolerations_only_keeps_catalog_failure_on_legacy_path() 
             .any(|(method, path)| method == "GET" && path.contains("configmaps")),
         "tolerations-only placement must GET the catalog: {seen:?}"
     );
-    assert!(error
-        .to_string()
-        .contains("failed to read capacity catalog ConfigMap"));
+    assert!(
+        plan.children().is_empty(),
+        "a refused capacity renders no children"
+    );
 }
 
 #[tokio::test]
-async fn reconcile_plan_non_default_machine_type_keeps_catalog_failure_on_legacy_path() {
+async fn reconcile_plan_non_default_machine_type_carries_catalog_refusal_in_the_plan() {
     let (client, requests) = recording_client(StatusCode::NOT_FOUND);
     let lumen = reconcile_lumen(json!({
         "initialMachineType": "n2-standard-4",
         "nodeSelector": {"cloud.google.com/gke-nodepool": "lumen-ssd"}
     }));
-    let error = match lumen.reconcile_plan(client).await {
-        Ok(_) => panic!("non-default machine type must require the catalog"),
-        Err(error) => error,
-    };
+    let plan = lumen
+        .reconcile_plan(client)
+        .await
+        .expect("a missing catalog is a verdict, not an error");
     let seen = requests.lock().unwrap().clone();
     assert!(seen.iter().any(|(method, _)| method == "PATCH"));
     assert!(
@@ -209,9 +211,10 @@ async fn reconcile_plan_non_default_machine_type_keeps_catalog_failure_on_legacy
             .any(|(method, path)| method == "GET" && path.contains("configmaps")),
         "non-default machine type must GET the catalog: {seen:?}"
     );
-    assert!(error
-        .to_string()
-        .contains("failed to read capacity catalog ConfigMap"));
+    assert!(
+        plan.children().is_empty(),
+        "a refused capacity renders no children"
+    );
 }
 
 #[tokio::test]
