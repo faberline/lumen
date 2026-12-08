@@ -592,7 +592,8 @@ mod tests {
             total_hits: None,
         };
         let value = serde_json::to_value(&resp).expect("serialize");
-        assert_eq!(value["total_hits"], serde_json::Value::Null);
+        let obj = value.as_object().expect("object");
+        assert_eq!(obj.get("total_hits"), Some(&serde_json::Value::Null));
         assert_eq!(value["total"], serde_json::json!(7));
     }
 
