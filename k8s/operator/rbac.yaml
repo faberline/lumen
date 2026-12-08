@@ -66,6 +66,11 @@ rules:
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["get", "list"]
+  # Retained-data takeover (#33): list the PVCs of an instance by its label and
+  # re-stamp one whose adopt annotation matches. No create, update or delete.
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "patch"]
   # Optional scheduled object-storage backups are rendered as CronJobs.
   - apiGroups: ["batch"]
     resources: ["cronjobs"]

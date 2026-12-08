@@ -11,9 +11,11 @@ use crate::application::reconcile::member_versions::{
 };
 use crate::application::reconcile::plan_verdicts::{
     access_policy_error, auth_delegation_error, capacity_error, check_peer_identity,
-    peer_identity_error, rollout_hold, ACCESS_POLICY_CONTEXT_KEY, AUTH_DELEGATION_CONTEXT_KEY,
-    PEER_IDENTITY_CONTEXT_KEY, ROLLOUT_HOLD_CONTEXT_KEY,
+    peer_identity_error, retained_data_verdict, rollout_hold, ACCESS_POLICY_CONTEXT_KEY,
+    AUTH_DELEGATION_CONTEXT_KEY, PEER_IDENTITY_CONTEXT_KEY, RETAINED_DATA_CONTEXT_KEY,
+    RETAINED_DATA_REASON_CONTEXT_KEY, ROLLOUT_HOLD_CONTEXT_KEY,
 };
+use crate::application::reconcile::retained_data::apply_retained_data_takeover;
 use crate::application::reconcile::rollout_partitions::plan_rollout_partitions;
 use crate::application::reconcile::shard_usage::cache_key;
 use crate::application::render;
@@ -21,6 +23,7 @@ use crate::domain::lumen_spec::member_versions::summarize_members;
 use crate::domain::lumen_spec::Lumen;
 use crate::infrastructure::kube_access_policy_control::KubeAccessPolicyControl;
 use crate::infrastructure::kube_auth_delegator_control::KubeAuthDelegatorControl;
+use crate::infrastructure::kube_retained_data_control::KubeRetainedDataControl;
 use crate::infrastructure::kube_rollout_observer::KubeRolloutObserver;
 
 /// lumen's contribution to the shared operator.
@@ -103,6 +106,28 @@ impl ManagedService for Lumen {
                     ROLLOUT_HOLD_CONTEXT_KEY.to_string(),
                     serde_json::Value::String(hold.clone()),
                 );
+            }
+
+            // #33: the retained PVCs of an earlier `Lumen` of this name. A
+            // refusal empties the plan: the StatefulSet is not applied for this
+            // pass, and the next pass retries. The verdict goes through the
+            // context, so the status can name it.
+            let retained_control = KubeRetainedDataControl {
+                client: client.clone(),
+            };
+            if let Some(verdict) = apply_retained_data_takeover(&retained_control, &lumen).await {
+                context.insert(
+                    RETAINED_DATA_CONTEXT_KEY.to_string(),
+                    serde_json::Value::String(verdict.message),
+                );
+                context.insert(
+                    RETAINED_DATA_REASON_CONTEXT_KEY.to_string(),
+                    serde_json::Value::String(verdict.reason.to_string()),
+                );
+                return Ok(service_k8s::service::ReconcilePlan::new(
+                    Vec::new(),
+                    serde_json::Value::Object(context),
+                ));
             }
 
             // A non-empty user selector with the default legacy machine type is
@@ -204,6 +229,8 @@ impl ManagedService for Lumen {
         observation.capacity_error = capacity_error(context);
         // #540: the rollout hold of the live read, same channel again.
         observation.rollout_hold = rollout_hold(context);
+        // #33: the retained-data verdict, same channel again.
+        observation.retained_data = retained_data_verdict(context);
         observation.conditions()
     }
 

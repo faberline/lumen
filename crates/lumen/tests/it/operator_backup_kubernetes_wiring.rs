@@ -211,6 +211,27 @@ fn operator_rbac_can_reconcile_cronjobs_and_holds_no_secret_grant() {
     }
 }
 
+/// #33 child 2: the operator lists the PVCs of an instance and re-stamps an
+/// adoptable one. It needs `get`, `list` and `patch` on PVCs, and no more:
+/// no create, update or delete.
+#[test]
+fn operator_rbac_can_list_and_patch_pvcs_and_nothing_more() {
+    let role = operator_cluster_role();
+    let verbs = verbs_for(&role, "", "persistentvolumeclaims");
+    for verb in ["get", "list", "patch"] {
+        assert!(
+            verbs.iter().any(|candidate| candidate == verb),
+            "PVC rule is missing `{verb}`: {verbs:?}"
+        );
+    }
+    for verb in ["create", "update", "delete", "deletecollection"] {
+        assert!(
+            !verbs.iter().any(|candidate| candidate == verb),
+            "PVC rule must not grant `{verb}`: {verbs:?}"
+        );
+    }
+}
+
 /// #2603: the client API and the Raft port have different audiences. A policy
 /// that admits the cluster to 7374 is worse than no policy — it reads as
 /// isolation while leaving the consensus protocol open to every pod.
