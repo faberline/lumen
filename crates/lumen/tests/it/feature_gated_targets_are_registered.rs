@@ -123,6 +123,11 @@ const REGISTRY: &[GatedTarget] = &[
         required_features: &["operator"],
     },
     GatedTarget {
+        path: "tests/it/retained_data_reconcile.rs",
+        gate: r#"#![cfg(feature = "operator")]"#,
+        required_features: &["operator"],
+    },
+    GatedTarget {
         path: "tests/it/report_4018_app.rs",
         gate: r#"#![cfg(feature = "operator")]"#,
         required_features: &["operator"],
