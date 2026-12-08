@@ -148,12 +148,13 @@ async fn routing_auth_middleware(
 }
 
 /// Under managed auth, asks `SubjectAccessReview` once whether the
-/// authenticated caller holds `use` on the serving runtime. A denial or an
-/// apiserver outage is answered here; an allowed caller is marked as
-/// runtime-authorized so the handlers' own `ensure` calls return at once.
+/// authenticated caller holds `use` on the serving runtime. This is a gate
+/// only: a denial or an apiserver outage is answered here, and an allowed
+/// caller goes on to the handler, which still asks for its own verb or admin
+/// grant.
 async fn authorize_runtime_middleware(
     State(auth): State<Arc<AuthConfig>>,
-    mut req: Request,
+    req: Request,
     next: Next,
 ) -> Response {
     if is_anonymous_route(req.uri().path()) {
@@ -164,10 +165,7 @@ async fn authorize_runtime_middleware(
     };
     match ctx.ensure_runtime(&auth.runtime).await {
         Err(error) => error.into_response(),
-        Ok(()) => {
-            req.extensions_mut().insert(ctx.into_runtime_authorized());
-            next.run(req).await
-        }
+        Ok(()) => next.run(req).await,
     }
 }
 

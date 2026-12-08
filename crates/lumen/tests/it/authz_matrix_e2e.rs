@@ -3,26 +3,27 @@
 //!
 //! Every check runs through the real router with a scripted `ReviewBackend`
 //! standing in for kube-apiserver, so what is under test is the whole path a
-//! request actually takes: the router authenticates once, then one
-//! `SubjectAccessReview` decides every protected route.
-//!
-//! The runtime is the unit of grant: a ServiceAccount either holds
-//! `use` on the serving runtime (`lumenruntimes`) or it does not. Routes do not
-//! get per-verb grants of their own under managed auth (#488, child 1).
+//! request actually takes: middleware authenticates once, the handler asks
+//! `SubjectAccessReview` about the operation it is about to perform.
 //!
 //! The matrix has three columns, and each one catches a different hole:
 //!
 //! - **401** — no credential, and a credential kube-apiserver verified but that
 //!   is not a ServiceAccount (a Google user, a GSA). Those principals
 //!   authenticate to the apiserver, never to Lumen.
-//! - **403** — an authenticated ServiceAccount without the runtime grant.
-//! - **2xx** — the same endpoint with the runtime grant, so the 403 column
+//! - **403** — an authenticated ServiceAccount without the grant for *that*
+//!   operation. This column is per-verb on purpose: `delete` does not imply
+//!   `get`, because RBAC has no such hierarchy and neither does Lumen.
+//! - **2xx** — the same endpoint with exactly its own grant, so the 403 column
 //!   cannot pass by accident on a route that is simply broken.
 //!
-//! Plus the two cases that are neither: an apiserver that cannot answer yields
-//! 503 — never 200, never a 403 that would look like a settled policy decision
-//! — and the anonymous probe routes stay open while `/debug/cluster` is
-//! protected by the same runtime check.
+//! The runtime grant is the gate: a route first needs `use` on the serving
+//! runtime, and then the handler asks for its own verb grant. So an identity
+//! with only the runtime grant is denied on every row.
+//!
+//! Plus the two cases that are neither: a collection listing is *filtered*, not
+//! denied, and an apiserver that cannot answer yields 503 — never 200, never a
+//! 403 that would look like a settled policy decision.
 //!
 //! ## Contracts inherited from the retired EC shells
 //!
@@ -52,7 +53,10 @@ use axum_test::TestServer;
 use serde_json::{json, Value};
 
 use lumen::api::{router, AppState};
-use lumen::auth::{AuthConfig, LumenVerifier, RUNTIMES_RESOURCE, RUNTIME_VERB};
+use lumen::auth::{
+    AuthConfig, LumenVerifier, ADMIN_RESOURCE, COLLECTIONS_RESOURCE, RUNTIMES_RESOURCE,
+    RUNTIME_VERB,
+};
 use lumen::storage::Engine;
 use service_auth::k8s::{
     AccessReviewOutcome, ResourceAttributes, ReviewBackend, ReviewError, ReviewedIdentity,
@@ -60,12 +64,13 @@ use service_auth::k8s::{
 };
 
 const NAMESPACE: &str = "serving";
-/// The serving runtime name that `AuthConfig::runtime` is set to. The grant is
-/// on this name only.
+const COLLECTION: &str = "users";
 const RUNTIME: &str = "lumen-test";
+const RUNTIME_ONLY: &str = "system:serviceaccount:serving:lumen-runtime-only";
 
-/// A ServiceAccount that holds `use` on [`RUNTIME`].
-const USER: &str = "system:serviceaccount:serving:lumen-user";
+const ADMIN: &str = "system:serviceaccount:serving:lumen-admin";
+const WRITER: &str = "system:serviceaccount:serving:lumen-writer";
+const READER: &str = "system:serviceaccount:serving:lumen-reader";
 /// A ServiceAccount kube-apiserver knows and Lumen grants nothing to.
 const STRANGER: &str = "system:serviceaccount:serving:lumen-stranger";
 /// A human kube-apiserver authenticates. Never a Lumen caller.
@@ -85,9 +90,12 @@ struct Cluster {
 impl Cluster {
     fn new() -> Self {
         let tokens = HashMap::from([
-            ("t-user", USER),
+            ("t-admin", ADMIN),
+            ("t-writer", WRITER),
+            ("t-reader", READER),
             ("t-stranger", STRANGER),
             ("t-google", GOOGLE_USER),
+            ("t-runtime-only", RUNTIME_ONLY),
         ]);
         let mut cluster = Self {
             tokens,
@@ -95,7 +103,15 @@ impl Cluster {
             access_reachable: true,
             asked: Mutex::new(Vec::new()),
         };
-        cluster.grant(USER, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
+        // One grant per (identity, verb) — deliberately not a hierarchy.
+        cluster.grant(ADMIN, COLLECTIONS_RESOURCE, Some(COLLECTION), "delete");
+        cluster.grant(ADMIN, ADMIN_RESOURCE, None, "delete");
+        cluster.grant(WRITER, COLLECTIONS_RESOURCE, Some(COLLECTION), "update");
+        cluster.grant(READER, COLLECTIONS_RESOURCE, Some(COLLECTION), "get");
+        cluster.grant(ADMIN, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
+        cluster.grant(WRITER, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
+        cluster.grant(READER, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
+        cluster.grant(RUNTIME_ONLY, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
         cluster
     }
 
@@ -172,11 +188,14 @@ fn delegated_server(cluster: Arc<Cluster>) -> TestServer {
     TestServer::new(router(state)).expect("server")
 }
 
-/// One row of the matrix: the endpoint.
+/// One row of the matrix: the endpoint, and the single identity whose grant
+/// covers it.
 struct Row {
     method: &'static str,
     path: &'static str,
     body: Option<Value>,
+    /// The token that must succeed. Every other ServiceAccount must be 403.
+    allowed: &'static str,
 }
 
 /// Ordered on purpose: the collection is created, written, read, then dropped,
@@ -191,26 +210,31 @@ fn rows() -> Vec<Row> {
             method: "PUT",
             path: "/collections/users",
             body: Some(schema),
+            allowed: "t-admin",
         },
         Row {
             method: "POST",
             path: "/collections/users/index",
             body: Some(index),
+            allowed: "t-writer",
         },
         Row {
             method: "POST",
             path: "/collections/users/search",
             body: Some(search),
+            allowed: "t-reader",
         },
         Row {
             method: "GET",
             path: "/collections/users/stats",
             body: None,
+            allowed: "t-reader",
         },
         Row {
             method: "DELETE",
             path: "/collections/users",
             body: None,
+            allowed: "t-admin",
         },
     ]
 }
@@ -280,12 +304,12 @@ async fn delegated_metrics_are_exposed_by_the_actual_router() {
 
     assert_eq!(
         s.get("/collections/users/stats")
-            .add_header("authorization", "Bearer t-user")
+            .add_header("authorization", "Bearer t-reader")
             .await
             .status_code()
             .as_u16(),
         404,
-        "the runtime-granted caller reaches the handler even when the collection is absent"
+        "the granted reader reaches the handler even when the collection is absent"
     );
     assert_eq!(
         s.get("/collections/users/stats")
@@ -302,8 +326,8 @@ async fn delegated_metrics_are_exposed_by_the_actual_router() {
     let after = after.text();
     for (name, expected) in [
         ("delegated_auth_token_reviews_total", 2),
-        ("delegated_auth_access_reviews_total", 2),
-        ("delegated_auth_allowed_total", 1),
+        ("delegated_auth_access_reviews_total", 3),
+        ("delegated_auth_allowed_total", 2),
         ("delegated_auth_denied_total", 1),
     ] {
         assert_eq!(
@@ -314,29 +338,41 @@ async fn delegated_metrics_are_exposed_by_the_actual_router() {
     }
 }
 
-/// The whole matrix in one pass: for every endpoint, the ungranted
-/// ServiceAccount is denied, and the runtime-granted one gets through.
+/// The whole matrix in one pass: for every endpoint, the three identities that
+/// hold a *different* verb are denied, and only the one holding this
+/// endpoint's verb gets through.
 ///
 /// The denials run before the success so the 403s are answered by a server in
 /// the same state the success will see — a 403 that only happened because the
 /// collection did not exist yet would prove nothing.
 #[tokio::test]
-async fn the_runtime_grant_admits_every_row_and_denies_the_stranger() {
+async fn each_endpoint_admits_exactly_its_own_grant_and_denies_every_other() {
     let cluster = Arc::new(Cluster::new());
     let s = delegated_server(cluster.clone());
 
     for row in rows() {
-        assert_eq!(
-            status(&s, &row, Some("t-stranger")).await,
-            403,
-            "{} {} must deny a ServiceAccount with no runtime grant",
-            row.method,
-            row.path
-        );
-        let code = status(&s, &row, Some("t-user")).await;
+        for token in [
+            "t-admin",
+            "t-writer",
+            "t-reader",
+            "t-stranger",
+            "t-runtime-only",
+        ] {
+            if token == row.allowed {
+                continue;
+            }
+            assert_eq!(
+                status(&s, &row, Some(token)).await,
+                403,
+                "{} {} must deny {token}: no RoleBinding grants it that verb",
+                row.method,
+                row.path
+            );
+        }
+        let code = status(&s, &row, Some(row.allowed)).await;
         assert!(
             (200..300).contains(&code),
-            "{} {} with the runtime grant returned {code}",
+            "{} {} with its own grant returned {code}",
             row.method,
             row.path
         );
@@ -346,7 +382,7 @@ async fn the_runtime_grant_admits_every_row_and_denies_the_stranger() {
 /// The runtime check covers every protected route, including the diagnostic
 /// `/debug/cluster`, while the four probe routes stay open.
 #[tokio::test]
-async fn the_runtime_check_covers_debug_cluster_and_leaves_the_probe_routes_open() {
+async fn the_runtime_gate_covers_debug_cluster_and_leaves_the_probe_routes_open() {
     let s = delegated_server(Arc::new(Cluster::new()));
 
     assert_eq!(
@@ -358,15 +394,15 @@ async fn the_runtime_check_covers_debug_cluster_and_leaves_the_probe_routes_open
         403,
         "/debug/cluster must be denied to a ServiceAccount with no runtime grant"
     );
-    let granted = s
+    let gated = s
         .get("/debug/cluster")
-        .add_header("authorization", "Bearer t-user")
+        .add_header("authorization", "Bearer t-runtime-only")
         .await
         .status_code()
         .as_u16();
     assert!(
-        granted != 401 && granted != 403,
-        "/debug/cluster with the runtime grant must pass the check, got {granted}"
+        gated != 401 && gated != 403,
+        "/debug/cluster with the runtime grant must pass the gate, got {gated}"
     );
 
     for path in ["/healthz", "/readyz", "/version"] {
@@ -417,6 +453,51 @@ async fn unauthenticated_and_non_serviceaccount_callers_are_401_not_403() {
     );
 }
 
+/// Listing is filtered, not denied: a caller sees the collections it may read
+/// and no others, and never a 403 for the ones it may not.
+#[tokio::test]
+async fn the_collection_listing_is_filtered_per_caller() {
+    let cluster = Arc::new(Cluster::new());
+    let s = delegated_server(cluster.clone());
+
+    s.put("/collections/users")
+        .add_header("authorization", "Bearer t-admin")
+        .json(&json!({ "fields": { "email": { "type": "keyword" } } }))
+        .await
+        .assert_status_ok();
+
+    let listed: Value = s
+        .get("/collections")
+        .add_header("authorization", "Bearer t-reader")
+        .await
+        .json();
+    assert_eq!(
+        listed,
+        json!(["users"]),
+        "a reader with `get` on `users` should see exactly it"
+    );
+
+    let listed: Value = s
+        .get("/collections")
+        .add_header("authorization", "Bearer t-runtime-only")
+        .await
+        .json();
+    assert_eq!(
+        listed,
+        json!([]),
+        "a ServiceAccount with the runtime grant and no collection grant sees an empty list, not a 403"
+    );
+    assert_eq!(
+        s.get("/collections")
+            .add_header("authorization", "Bearer t-stranger")
+            .await
+            .status_code()
+            .as_u16(),
+        403,
+        "a ServiceAccount with no runtime grant is denied by the runtime gate"
+    );
+}
+
 /// An apiserver that cannot answer is 503. Never 200 — that would be a
 /// fail-open — and never 403, which would report a policy decision nobody made.
 #[tokio::test]
@@ -426,7 +507,7 @@ async fn an_authorization_outage_is_503() {
 
     for row in rows() {
         assert_eq!(
-            status(&s, &row, Some("t-user")).await,
+            status(&s, &row, Some(row.allowed)).await,
             503,
             "{} {} during an apiserver outage",
             row.method,
