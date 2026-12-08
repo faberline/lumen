@@ -64,32 +64,35 @@ fn assert_native_placement(s: &Suite) {
     say("   native placement preserved faberline.dev/pool=lumen-server and ghcr-pull without a capacity catalog");
 }
 
-fn assert_legacy_missing_catalog_event(s: &Suite) {
-    let selector = format!("involvedObject.name={LEGACY_CR},reason=ReconcileFailed");
+/// A missing catalog on the Catalog path is a verdict, not a reconcile error:
+/// the reconcile succeeds and the CR's `CapacityReady` condition is False with
+/// reason `CapacityRefused`, naming the catalog.
+fn assert_legacy_missing_catalog_refused(s: &Suite) {
     let deadline = Instant::now() + Duration::from_secs(120);
     while Instant::now() < deadline {
-        let events = s.kube.get(&["events", "--field-selector", &selector]);
-        let message = events["items"]
+        let cr = s.kube.get(&[&format!("lumen/{LEGACY_CR}")]);
+        let condition = cr["status"]["conditions"]
             .as_array()
             .into_iter()
             .flatten()
-            .map(|e| {
-                e["message"]
-                    .as_str()
-                    .or(e["note"].as_str())
-                    .unwrap_or_default()
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        if message.contains("capacity catalog") {
-            s.evidence("legacy-reconcile-failed", json!({"message": message}));
-            say("   legacy empty-selector failure Event names missing capacity catalog");
-            return;
+            .find(|c| c["type"].as_str() == Some("CapacityReady"))
+            .cloned();
+        if let Some(condition) = condition {
+            let message = condition["message"].as_str().unwrap_or_default();
+            if condition["status"].as_str() == Some("False")
+                && condition["reason"].as_str() == Some("CapacityRefused")
+                && message.contains("capacity catalog")
+            {
+                s.evidence("legacy-capacity-refused", json!({"condition": condition}));
+                say("   legacy empty-selector CR reports CapacityRefused naming the missing capacity catalog");
+                return;
+            }
         }
         std::thread::sleep(Duration::from_secs(2));
     }
-    s.kube.show(&["get", "events", "--sort-by=.lastTimestamp"]);
-    panic!("legacy empty-selector CR did not publish a namespaced ReconcileFailed Event naming the capacity catalog");
+    s.kube
+        .show(&["get", &format!("lumen/{LEGACY_CR}"), "-o", "yaml"]);
+    panic!("legacy empty-selector CR did not report CapacityReady=False reason CapacityRefused naming the capacity catalog");
 }
 
 fn assert_operator_topology(s: &Suite) {
@@ -206,8 +209,8 @@ async fn journey() {
     let step = s.step("2a. assert native placement");
     assert_native_placement(&s);
     step.end();
-    let step = s.step("2b. assert legacy missing-catalog Event");
-    assert_legacy_missing_catalog_event(&s);
+    let step = s.step("2b. assert legacy missing-catalog refusal");
+    assert_legacy_missing_catalog_refused(&s);
     step.end();
     let step = s.step("2c. assert operator storage topology");
     assert_operator_topology(&s);

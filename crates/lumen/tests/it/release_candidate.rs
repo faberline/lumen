@@ -59,7 +59,7 @@ const E2E_SUITE_BYTES_SHA256: &[(&str, &str)] = &[
     ),
     (
         "crates/lumen/tests/it/e2e/operator.rs",
-        "5d95d8882ef1ff02baafc3d86b494857ac47f9308d669301d23bbc79b71ef698",
+        "3c0c670fc4b014d49002b207f27251899f57d30962dabbccba558b4b88ed6936",
     ),
     (
         "crates/lumen/tests/it/e2e/overlay.rs",
