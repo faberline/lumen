@@ -20,9 +20,14 @@ impl RetainedDataControl for KubeRetainedDataControl {
         let api: Api<PersistentVolumeClaim> = Api::namespaced(self.client.clone(), namespace);
         let params =
             ListParams::default().labels(&format!("app.kubernetes.io/instance={instance}"));
-        Ok(api
-            .list(&params)
-            .await?
+        let list = match api.list(&params).await {
+            Ok(list) => list,
+            // A 404 on a collection means the namespace does not exist, so no
+            // PVC can be retained in it. Every other error stays a failure.
+            Err(kube::Error::Api(response)) if response.code == 404 => return Ok(Vec::new()),
+            Err(err) => return Err(err.into()),
+        };
+        Ok(list
             .items
             .into_iter()
             .map(|pvc| RetainedPvc {
