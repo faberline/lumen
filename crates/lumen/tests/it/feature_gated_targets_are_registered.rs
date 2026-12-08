@@ -83,6 +83,11 @@ const REGISTRY: &[GatedTarget] = &[
         required_features: &["operator"],
     },
     GatedTarget {
+        path: "tests/it/operator_capability_activation.rs",
+        gate: r#"#![cfg(feature = "operator")]"#,
+        required_features: &["operator"],
+    },
+    GatedTarget {
         path: "tests/it/operator_render.rs",
         gate: r#"#![cfg(feature = "operator")]"#,
         required_features: &["operator"],
