@@ -748,7 +748,10 @@ spec:
                     type: integer
                     minimum: 0.0
                   refusal:
-                    description: The stable refusal text of the last refused activation step, if any.
+                    description: |-
+                      The stable refusal text of the last refused activation step, if any.
+                      Sent as `null` when there is none: a merge patch keeps an absent key,
+                      so a resolved refusal would otherwise stay in the stored status.
                     nullable: true
                     type: string
                 type: object

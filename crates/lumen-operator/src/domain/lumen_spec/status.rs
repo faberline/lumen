@@ -76,7 +76,9 @@ pub struct LumenCapabilityActivationStatus {
     #[serde(default)]
     pub durable_format_finalized: bool,
     /// The stable refusal text of the last refused activation step, if any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Sent as `null` when there is none: a merge patch keeps an absent key,
+    /// so a resolved refusal would otherwise stay in the stored status.
+    #[serde(default)]
     pub refusal: Option<String>,
 }
 

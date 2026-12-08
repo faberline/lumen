@@ -34,6 +34,12 @@ fn converged_cluster_activates_every_binary_capability() {
     assert_eq!(out.state.active_capabilities(), vec![CAP.to_string()]);
     assert_eq!(out.refusal, None);
     assert_eq!(out.state.generation(), 2);
+    // A resolved refusal is sent as an explicit null, never left out of the merge patch.
+    let status = serde_json::to_value(status_from_outcome(&out)).unwrap();
+    assert!(
+        status["refusal"].is_null() && status.get("refusal").is_some(),
+        "{status}"
+    );
 }
 
 #[test]
