@@ -11,13 +11,15 @@
 
 use std::sync::Arc;
 
-use axum::extract::Request;
+use axum::extract::{Request, State};
 use axum::http::Method;
 use axum::middleware::{from_fn, from_fn_with_state, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::Router;
 use service_http::{MetricsProvider, ReadinessHook};
 
+use crate::access::application::auth_config::{AuthConfig, AuthProfile};
 use crate::access::application::authorization::AuthContext;
 use crate::access::infrastructure::lumen_verifier::LumenVerifier;
 use crate::access::interfaces::http::auth_middleware;
@@ -123,6 +125,50 @@ async fn record_request_arrival(req: Request, next: Next) -> axum::response::Res
         .await
 }
 
+/// The routes that stay open under managed auth: the four probe routes that
+/// kubelet and Prometheus call without a token. Every other route is decided
+/// by the one runtime check in [`authorize_runtime_middleware`].
+pub const ANONYMOUS_ROUTES: &[&str] = &["/healthz", "/readyz", "/metrics", "/version"];
+
+/// True for the routes in [`ANONYMOUS_ROUTES`], matched exactly.
+pub fn is_anonymous_route(path: &str) -> bool {
+    ANONYMOUS_ROUTES.contains(&path)
+}
+
+/// Authenticates the caller, except on an anonymous route.
+async fn routing_auth_middleware(
+    State(verifier): State<Arc<LumenVerifier>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if is_anonymous_route(req.uri().path()) {
+        return next.run(req).await;
+    }
+    auth_middleware(State(verifier), req, next).await
+}
+
+/// Under managed auth, asks `SubjectAccessReview` once whether the
+/// authenticated caller holds `use` on the serving runtime. This is a gate
+/// only: a denial or an apiserver outage is answered here, and an allowed
+/// caller goes on to the handler, which still asks for its own verb or admin
+/// grant.
+async fn authorize_runtime_middleware(
+    State(auth): State<Arc<AuthConfig>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if is_anonymous_route(req.uri().path()) {
+        return next.run(req).await;
+    }
+    let Some(ctx) = req.extensions().get::<AuthContext>().cloned() else {
+        return next.run(req).await;
+    };
+    match ctx.ensure_runtime(&auth.runtime).await {
+        Err(error) => error.into_response(),
+        Ok(()) => next.run(req).await,
+    }
+}
+
 pub fn router(state: AppState) -> Router {
     router_with_admission(state, None)
 }
@@ -144,6 +190,8 @@ pub fn router_with_admission(
     // `/docs`) stay open so K8s probes and Prometheus scrape can hit
     // them without a token even when auth is required.
     let auth_state = state.verifier();
+    let managed = state.auth.profile() == AuthProfile::ManagedAudience;
+    let auth_config = state.auth.clone();
     let data_plane = Router::new()
         .route(
             "/collections",
@@ -220,9 +268,18 @@ pub fn router_with_admission(
         .route(
             "/admin/restart:seal-hnsw-cache",
             post(admin_restart_seal_hnsw_cache),
-        )
-        .layer(from_fn(record_subject_to_span))
-        .layer(from_fn_with_state(auth_state, auth_middleware))
+        );
+    // Standalone modes keep the per-route-group auth layers. Under managed auth
+    // the same layers move to the merged router below, so the probe and admin
+    // routes are authenticated too (except the anonymous ones).
+    let data_plane = if managed {
+        data_plane
+    } else {
+        data_plane
+            .layer(from_fn(record_subject_to_span))
+            .layer(from_fn_with_state(auth_state.clone(), auth_middleware))
+    };
+    let data_plane = data_plane
         // Bound request bodies: a bulk index is ~MBs (the item cap is the real
         // guard); 8MiB is the broker payload budget. Enforces the cap at the HTTP
         // layer with a structured 413 envelope and streams/chunked bodies bounded
@@ -281,9 +338,23 @@ pub fn router_with_admission(
         .route("/version", get(version))
         .route("/debug/cluster", get(debug_cluster));
 
-    probes
+    let app = probes
         .merge(admin.with_state(state.clone()))
-        .merge(data_plane.with_state(state))
+        .merge(data_plane.with_state(state));
+    // Under managed auth one runtime check decides every route, so the
+    // authentication and authorization layers sit on the merged router. The
+    // last `.layer` is the outermost one: authentication runs first.
+    let app = if managed {
+        app.layer(from_fn_with_state(
+            auth_config,
+            authorize_runtime_middleware,
+        ))
+        .layer(from_fn(record_subject_to_span))
+        .layer(from_fn_with_state(auth_state, routing_auth_middleware))
+    } else {
+        app
+    };
+    app
         // One tracing span per HTTP request — structured request logs always, and
         // the source spans the OTLP layer exports as traces when LUMEN_OTLP_ENDPOINT
         // is set. INFO level so the default `info` EnvFilter keeps it.
@@ -294,3 +365,6 @@ pub fn router_with_admission(
             service_http::server_timing_middleware,
         ))
 }
+
+#[cfg(test)]
+mod tests;

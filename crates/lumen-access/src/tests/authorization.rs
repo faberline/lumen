@@ -176,18 +176,27 @@ async fn a_collection_grant_does_not_open_the_runtime() {
 }
 
 #[tokio::test]
-async fn a_runtime_authorized_context_skips_the_review_for_ensure_and_ensure_admin() {
+async fn a_runtime_authorized_context_still_reviews_ensure_and_ensure_admin() {
     let (cluster, ctx) = context(Cluster::with_ksa("clients", "app")).await;
-    assert!(!ctx.is_runtime_authorized());
-    assert!(ctx.ensure("orders", Role::Read).await.is_err());
-    assert_eq!(cluster.asked().len(), 1);
-
     let ctx = ctx.into_runtime_authorized();
     assert!(ctx.is_runtime_authorized());
-    assert!(ctx.ensure("orders", Role::Write).await.is_ok());
-    assert!(ctx.ensure_admin(Role::Admin).await.is_ok());
-    // The two skipped checks asked the apiserver nothing.
-    assert_eq!(cluster.asked().len(), 1);
+    // The runtime grant is a gate only: each call asks for its own verb or admin grant.
+    assert!(ctx.ensure("orders", Role::Write).await.is_err());
+    assert!(ctx.ensure_admin(Role::Admin).await.is_err());
+    assert_eq!(cluster.asked().len(), 2);
+}
+
+#[tokio::test]
+async fn a_runtime_authorized_context_passes_ensure_with_the_verb_grant() {
+    let (_, ctx) = context(Cluster::with_ksa("clients", "app").granting(
+        COLLECTIONS_RESOURCE,
+        Some("orders"),
+        "get",
+    ))
+    .await;
+    let ctx = ctx.into_runtime_authorized();
+    assert!(ctx.ensure("orders", Role::Read).await.is_ok());
+    assert!(ctx.ensure("orders", Role::Write).await.is_err());
 }
 
 #[tokio::test]

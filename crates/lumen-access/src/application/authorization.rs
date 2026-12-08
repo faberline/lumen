@@ -148,8 +148,8 @@ pub enum AuthContext {
         subject: Arc<str>,
         authenticator: Arc<DelegatedAuthenticator>,
         namespace: Arc<str>,
-        /// True when a whole-runtime grant already decided. `ensure` and
-        /// `ensure_admin` then skip the review.
+        /// True when the whole-runtime gate passed. It records that the gate
+        /// ran; it skips no review, `ensure` and `ensure_admin` still ask.
         runtime_authorized: bool,
     },
 }
@@ -171,20 +171,18 @@ impl std::fmt::Debug for AuthContext {
 
 impl AuthContext {
     /// Authorize `needed` on one collection.
+    ///
+    /// The runtime grant does not replace this check: the runtime gate only
+    /// admits a caller to the runtime, and the verb grant still decides here.
     pub async fn ensure(&self, collection_id: &str, needed: Role) -> Result<(), AuthErr> {
-        if self.is_runtime_authorized() {
-            return Ok(());
-        }
         self.authorize(AuthTarget::Collection(collection_id), needed)
             .await
     }
 
     /// Authorize `needed` on the instance-wide admin surface. A grant on every
-    /// collection in the namespace still does not reach here.
+    /// collection in the namespace still does not reach here, and the runtime
+    /// grant does not replace the admin grant.
     pub async fn ensure_admin(&self, needed: Role) -> Result<(), AuthErr> {
-        if self.is_runtime_authorized() {
-            return Ok(());
-        }
         self.authorize(AuthTarget::Admin, needed).await
     }
 
