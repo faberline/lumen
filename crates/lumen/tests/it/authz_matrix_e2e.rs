@@ -17,6 +17,10 @@
 //! - **2xx** — the same endpoint with exactly its own grant, so the 403 column
 //!   cannot pass by accident on a route that is simply broken.
 //!
+//! The runtime grant is the gate: a route first needs `use` on the serving
+//! runtime, and then the handler asks for its own verb grant. So an identity
+//! with only the runtime grant is denied on every row.
+//!
 //! Plus the two cases that are neither: a collection listing is *filtered*, not
 //! denied, and an apiserver that cannot answer yields 503 — never 200, never a
 //! 403 that would look like a settled policy decision.
@@ -61,6 +65,8 @@ use service_auth::k8s::{
 
 const NAMESPACE: &str = "serving";
 const COLLECTION: &str = "users";
+const RUNTIME: &str = "lumen-test";
+const RUNTIME_ONLY: &str = "system:serviceaccount:serving:lumen-runtime-only";
 
 const ADMIN: &str = "system:serviceaccount:serving:lumen-admin";
 const WRITER: &str = "system:serviceaccount:serving:lumen-writer";
@@ -89,6 +95,7 @@ impl Cluster {
             ("t-reader", READER),
             ("t-stranger", STRANGER),
             ("t-google", GOOGLE_USER),
+            ("t-runtime-only", RUNTIME_ONLY),
         ]);
         let mut cluster = Self {
             tokens,
@@ -101,9 +108,10 @@ impl Cluster {
         cluster.grant(ADMIN, ADMIN_RESOURCE, None, "delete");
         cluster.grant(WRITER, COLLECTIONS_RESOURCE, Some(COLLECTION), "update");
         cluster.grant(READER, COLLECTIONS_RESOURCE, Some(COLLECTION), "get");
-        cluster.grant(ADMIN, RUNTIMES_RESOURCE, Some("lumen"), RUNTIME_VERB);
-        cluster.grant(WRITER, RUNTIMES_RESOURCE, Some("lumen"), RUNTIME_VERB);
-        cluster.grant(READER, RUNTIMES_RESOURCE, Some("lumen"), RUNTIME_VERB);
+        cluster.grant(ADMIN, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
+        cluster.grant(WRITER, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
+        cluster.grant(READER, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
+        cluster.grant(RUNTIME_ONLY, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
         cluster
     }
 
@@ -172,8 +180,11 @@ fn delegated_server(cluster: Arc<Cluster>) -> TestServer {
     let engine = Arc::new(Engine::new());
     let verifier =
         Arc::new(LumenVerifier::delegated(NAMESPACE, cluster).expect("delegated verifier"));
-    let state =
-        AppState::new(engine, Arc::new(AuthConfig::required_in(NAMESPACE))).with_verifier(verifier);
+    let state = AppState::new(
+        engine,
+        Arc::new(AuthConfig::required_in(NAMESPACE).with_runtime(RUNTIME)),
+    )
+    .with_verifier(verifier);
     TestServer::new(router(state)).expect("server")
 }
 
@@ -315,8 +326,8 @@ async fn delegated_metrics_are_exposed_by_the_actual_router() {
     let after = after.text();
     for (name, expected) in [
         ("delegated_auth_token_reviews_total", 2),
-        ("delegated_auth_access_reviews_total", 2),
-        ("delegated_auth_allowed_total", 1),
+        ("delegated_auth_access_reviews_total", 3),
+        ("delegated_auth_allowed_total", 2),
         ("delegated_auth_denied_total", 1),
     ] {
         assert_eq!(
@@ -340,7 +351,13 @@ async fn each_endpoint_admits_exactly_its_own_grant_and_denies_every_other() {
     let s = delegated_server(cluster.clone());
 
     for row in rows() {
-        for token in ["t-admin", "t-writer", "t-reader", "t-stranger"] {
+        for token in [
+            "t-admin",
+            "t-writer",
+            "t-reader",
+            "t-stranger",
+            "t-runtime-only",
+        ] {
             if token == row.allowed {
                 continue;
             }
@@ -358,6 +375,41 @@ async fn each_endpoint_admits_exactly_its_own_grant_and_denies_every_other() {
             "{} {} with its own grant returned {code}",
             row.method,
             row.path
+        );
+    }
+}
+
+/// The runtime check covers every protected route, including the diagnostic
+/// `/debug/cluster`, while the four probe routes stay open.
+#[tokio::test]
+async fn the_runtime_gate_covers_debug_cluster_and_leaves_the_probe_routes_open() {
+    let s = delegated_server(Arc::new(Cluster::new()));
+
+    assert_eq!(
+        s.get("/debug/cluster")
+            .add_header("authorization", "Bearer t-stranger")
+            .await
+            .status_code()
+            .as_u16(),
+        403,
+        "/debug/cluster must be denied to a ServiceAccount with no runtime grant"
+    );
+    let gated = s
+        .get("/debug/cluster")
+        .add_header("authorization", "Bearer t-runtime-only")
+        .await
+        .status_code()
+        .as_u16();
+    assert!(
+        gated != 401 && gated != 403,
+        "/debug/cluster with the runtime grant must pass the gate, got {gated}"
+    );
+
+    for path in ["/healthz", "/readyz", "/version"] {
+        let code = s.get(path).await.status_code().as_u16();
+        assert!(
+            (200..300).contains(&code),
+            "{path} is an anonymous route and must answer without a token, got {code}"
         );
     }
 }
@@ -427,13 +479,22 @@ async fn the_collection_listing_is_filtered_per_caller() {
 
     let listed: Value = s
         .get("/collections")
-        .add_header("authorization", "Bearer t-stranger")
+        .add_header("authorization", "Bearer t-runtime-only")
         .await
         .json();
     assert_eq!(
         listed,
         json!([]),
-        "a ServiceAccount with no grant sees an empty list, not a 403"
+        "a ServiceAccount with the runtime grant and no collection grant sees an empty list, not a 403"
+    );
+    assert_eq!(
+        s.get("/collections")
+            .add_header("authorization", "Bearer t-stranger")
+            .await
+            .status_code()
+            .as_u16(),
+        403,
+        "a ServiceAccount with no runtime grant is denied by the runtime gate"
     );
 }
 
