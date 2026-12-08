@@ -28,6 +28,7 @@ fn condition<'a>(facts: &'a [ConditionFact], type_: &str) -> &'a ConditionFact {
 mod access_policy;
 
 mod auth_delegator;
+mod capacity_provider;
 
 mod conditions;
 
