@@ -438,6 +438,8 @@ edition = "2021"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-native-roots"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "macros"] }
+futures-util = "0.3"
 "#,
     )
     .expect("write generated Rust CRUD e2e Cargo.toml");
@@ -1042,6 +1044,8 @@ edition = "2021"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-native-roots"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "macros"] }
+futures-util = "0.3"
 "#;
 
 /// The Rust client has no per-call header, so no keyed write is run here (see issue #533).
