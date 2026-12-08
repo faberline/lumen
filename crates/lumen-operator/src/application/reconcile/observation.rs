@@ -62,6 +62,10 @@ pub(super) struct Observation {
     /// Why a serving StatefulSet holds its rollout, if one does (#540). Filled
     /// from the reconcile context: the live read is I/O.
     pub(super) rollout_hold: Option<String>,
+    /// Why the retained PVCs refuse the StatefulSet apply, as `(reason,
+    /// message)`, if they do (#33). Filled from the reconcile context: the
+    /// PVC read and patch are I/O.
+    pub(super) retained_data: Option<(String, String)>,
 }
 
 impl Observation {
@@ -355,6 +359,16 @@ impl Observation {
                 hold.clone(),
             ));
         }
+        // Same rule for a retained-data refusal: the condition exists only
+        // while the refusal lasts (#33).
+        if let Some((reason, message)) = &self.retained_data {
+            facts.push(ConditionFact::new(
+                "RetainedDataAdoptable",
+                ConditionStatus::False,
+                reason.as_str(),
+                message.clone(),
+            ));
+        }
         facts
     }
 }
@@ -503,6 +517,8 @@ impl Lumen {
             // Filled from the reconcile context, like the two verdicts above.
             capacity_error: None,
             rollout_hold: None,
+            // Filled from the reconcile context, like the verdicts above (#33).
+            retained_data: None,
         }
     }
 }

@@ -69,6 +69,27 @@ pub(super) fn capacity_error(context: &serde_json::Value) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The reconcile-context keys carrying the retained-data verdict (#33 child 2):
+/// the message, and the reason that names the condition.
+pub(super) const RETAINED_DATA_CONTEXT_KEY: &str = "retainedDataError";
+pub(super) const RETAINED_DATA_REASON_CONTEXT_KEY: &str = "retainedDataReason";
+
+/// Read the retained-data refusal back out as `(reason, message)`. Absent key =
+/// no retained PVC refuses the apply. A message without a reason is a refusal
+/// of an operator-data artifact, the same as `NotOperatorData`.
+pub(super) fn retained_data_verdict(context: &serde_json::Value) -> Option<(String, String)> {
+    let message = context
+        .get(RETAINED_DATA_CONTEXT_KEY)?
+        .as_str()?
+        .to_string();
+    let reason = context
+        .get(RETAINED_DATA_REASON_CONTEXT_KEY)
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("NotOperatorData")
+        .to_string();
+    Some((reason, message))
+}
+
 /// The reconcile-context key carrying the rollout hold of the live read (#540).
 pub(super) const ROLLOUT_HOLD_CONTEXT_KEY: &str = "rolloutHold";
 
