@@ -6,6 +6,7 @@
 
 pub mod analysis;
 pub mod boolean_index;
+pub mod capability_activation;
 pub mod capability_report;
 pub mod collection;
 pub mod decimal;
