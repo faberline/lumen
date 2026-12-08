@@ -17,6 +17,7 @@ use crate::application::reconcile::plan_verdicts::{
 use crate::application::reconcile::rollout_partitions::plan_rollout_partitions;
 use crate::application::reconcile::shard_usage::cache_key;
 use crate::application::render;
+use crate::domain::lumen_spec::capability_activation::drive_activation_status;
 use crate::domain::lumen_spec::member_versions::summarize_members;
 use crate::domain::lumen_spec::Lumen;
 use crate::infrastructure::kube_access_policy_control::KubeAccessPolicyControl;
@@ -174,6 +175,16 @@ impl ManagedService for Lumen {
             if let Some(effective) = summary.effective_compatibility_version {
                 status["effectiveCompatibilityVersion"] = json!(effective);
             }
+            // #503: the capability activation, driven from the same reports.
+            let activation = drive_activation_status(
+                self.status
+                    .as_ref()
+                    .and_then(|s| s.capability_activation.as_ref()),
+                &expected_member_names(self),
+                &reports,
+                now_secs(),
+            );
+            status["capabilityActivation"] = serde_json::to_value(&activation).unwrap_or_default();
         }
         json!({ "status": status })
     }

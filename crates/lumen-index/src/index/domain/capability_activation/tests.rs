@@ -221,3 +221,12 @@ fn error_texts_are_fixed() {
         "rollback is refused after the durable format is finalized"
     );
 }
+
+#[test]
+fn from_parts_round_trips_the_getters() {
+    let s = ActivationState::from_parts(7, ["a".to_string()], true, false);
+    assert_eq!(s.generation(), 7);
+    assert_eq!(s.active_capabilities(), vec!["a".to_string()]);
+    assert!(s.compatibility_finalized());
+    assert!(!s.durable_format_finalized());
+}
