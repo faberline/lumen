@@ -122,7 +122,7 @@ retry runtime.
 ## Kubernetes workload template
 
 The client template is a versioned, copy-to-customize starting point at
-`k8s/client-workload/` (version label `0.6.2`). It is separate from
+`k8s/client-workload/` (version label `0.6.3`). It is separate from
 `k8s/overlays/template`, which is the current Standalone runtime compatibility
 template.
 
