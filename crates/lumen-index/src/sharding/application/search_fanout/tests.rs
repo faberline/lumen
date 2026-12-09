@@ -4,7 +4,7 @@ use crate::sharding::application::search_fanout::{
 use crate::shared_kernel::types::{
     document::FieldValue,
     query::{KnnQuery, QueryNode, RrfQuery, SortMissing, SortOrder, SortSpec, TermQuery},
-    search::{SearchHit, SearchRequest, SearchResponse},
+    search::{SearchHit, SearchRequest, SearchResponse, TotalHits, TotalRelation, TrackTotal},
 };
 
 #[test]
@@ -432,4 +432,139 @@ fn search_shards_parallel_filter_before_candidate_selection_preserves_filter_and
     let ids: Vec<_> = resp.hits.iter().map(|h| h.external_id.as_str()).collect();
     assert_eq!(ids, ["s1_3", "s2_1", "s2_2"]);
     assert!(!resp.hits.iter().any(|h| h.external_id == "filtered_out"));
+}
+
+fn th(value: &str, relation: TotalRelation) -> TotalHits {
+    TotalHits {
+        value: value.to_string(),
+        relation,
+    }
+}
+
+fn search_resp_hits<const N: usize>(
+    hits: [SearchHit; N],
+    total: u64,
+    total_hits: Option<TotalHits>,
+) -> SearchResponse {
+    SearchResponse {
+        total_hits,
+        ..search_resp(hits, total)
+    }
+}
+
+#[test]
+fn merge_total_hits_sums_exact_parts() {
+    let req = search_req(None);
+    let resp = merge_shard_search_responses(
+        &req,
+        [
+            search_resp_hits([hit("a", 1.0)], 2, Some(th("2", TotalRelation::Eq))),
+            search_resp_hits([hit("b", 1.0)], 3, Some(th("3", TotalRelation::Eq))),
+        ],
+        0,
+        |_, _| None,
+    );
+    assert_eq!(resp.total_hits, Some(th("5", TotalRelation::Eq)));
+    assert_eq!(resp.total, 5);
+}
+
+#[test]
+fn merge_total_hits_is_gte_when_any_part_is_gte() {
+    let req = search_req(None);
+    let resp = merge_shard_search_responses(
+        &req,
+        [
+            search_resp_hits([hit("a", 1.0)], 2, Some(th("2", TotalRelation::Eq))),
+            search_resp_hits([hit("b", 1.0)], 3, Some(th("3", TotalRelation::Gte))),
+        ],
+        0,
+        |_, _| None,
+    );
+    assert_eq!(resp.total_hits, Some(th("5", TotalRelation::Gte)));
+}
+
+#[test]
+fn merge_total_hits_caps_at_the_up_to_limit() {
+    let parts = || {
+        [
+            search_resp_hits([hit("a", 1.0)], 3, Some(th("3", TotalRelation::Eq))),
+            search_resp_hits([hit("b", 1.0)], 3, Some(th("3", TotalRelation::Eq))),
+        ]
+    };
+    let mut req = search_req(None);
+    req.track_total = TrackTotal::UpTo { limit: 4 };
+    let capped = merge_shard_search_responses(&req, parts(), 0, |_, _| None);
+    assert_eq!(capped.total_hits, Some(th("4", TotalRelation::Gte)));
+
+    req.track_total = TrackTotal::UpTo { limit: 10 };
+    let exact = merge_shard_search_responses(&req, parts(), 0, |_, _| None);
+    assert_eq!(exact.total_hits, Some(th("6", TotalRelation::Eq)));
+}
+
+#[test]
+fn merge_total_hits_none_track_is_none() {
+    let mut req = search_req(None);
+    req.track_total = TrackTotal::None;
+    let resp = merge_shard_search_responses(
+        &req,
+        [
+            search_resp_hits([hit("a", 1.0)], 1, Some(th("1", TotalRelation::Eq))),
+            search_resp_hits([hit("b", 1.0)], 1, Some(th("1", TotalRelation::Eq))),
+        ],
+        0,
+        |_, _| None,
+    );
+    assert_eq!(resp.total_hits, None);
+}
+
+#[test]
+fn merge_total_hits_unknown_part_makes_the_count_unknown() {
+    let req = search_req(None);
+    let missing = merge_shard_search_responses(
+        &req,
+        [
+            search_resp_hits([hit("a", 1.0)], 1, None),
+            search_resp_hits([hit("b", 1.0)], 2, Some(th("2", TotalRelation::Eq))),
+        ],
+        0,
+        |_, _| None,
+    );
+    assert_eq!(missing.total_hits, None);
+
+    let not_a_number = merge_shard_search_responses(
+        &req,
+        [
+            search_resp_hits(
+                [hit("a", 1.0)],
+                1,
+                Some(th("not a number", TotalRelation::Eq)),
+            ),
+            search_resp_hits([hit("b", 1.0)], 2, Some(th("2", TotalRelation::Eq))),
+        ],
+        0,
+        |_, _| None,
+    );
+    assert_eq!(not_a_number.total_hits, None);
+}
+
+#[test]
+fn merge_total_hits_saturates() {
+    let req = search_req(None);
+    let resp = merge_shard_search_responses(
+        &req,
+        [
+            search_resp_hits(
+                [hit("a", 1.0)],
+                1,
+                Some(th("18446744073709551615", TotalRelation::Eq)),
+            ),
+            search_resp_hits([hit("b", 1.0)], 1, Some(th("1", TotalRelation::Eq))),
+        ],
+        0,
+        |_, _| None,
+    );
+    assert_eq!(
+        resp.total_hits,
+        Some(th("18446744073709551615", TotalRelation::Eq))
+    );
 }
