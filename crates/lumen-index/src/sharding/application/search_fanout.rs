@@ -10,7 +10,7 @@ use rayon::prelude::*;
 use crate::index::domain::storage_error::StorageError;
 use crate::shared_kernel::types::{
     query::SortOrder,
-    search::{SearchHit, SearchRequest, SearchResponse},
+    search::{SearchHit, SearchRequest, SearchResponse, TotalHits, TotalRelation, TrackTotal},
 };
 
 /// Query sealed/local shards in parallel and merge the top page into the same
@@ -89,8 +89,10 @@ where
     let limit = req.limit as usize;
     let mut hits = Vec::new();
     let mut total = 0u64;
+    let mut parts = Vec::new();
     for resp in responses {
         total += resp.total;
+        parts.push(resp.total_hits);
         hits.extend(resp.hits);
     }
 
@@ -140,13 +142,47 @@ where
     };
 
     SearchResponse {
-        total_hits: None,
+        total_hits: merge_total_hits(req.track_total, &parts),
         hits: page,
         total,
         cursor,
         took_ms: took_us / 1000,
         took_us,
     }
+}
+
+/// Merge the shard `total_hits` parts into one count.
+///
+/// The merged count is unknown (`None`) when `track` is `TrackTotal::None` or
+/// when a shard did not report a parseable count. The sum saturates. The
+/// relation is `Gte` when any part is `Gte`. A `TrackTotal::UpTo` count above
+/// its limit is capped at the limit and reported as `Gte`.
+fn merge_total_hits(track: TrackTotal, parts: &[Option<TotalHits>]) -> Option<TotalHits> {
+    if matches!(track, TrackTotal::None) {
+        return None;
+    }
+    let mut sum = 0u64;
+    let mut relation = TotalRelation::Eq;
+    for part in parts {
+        let part = part.as_ref()?;
+        let value: u64 = part.value.parse().ok()?;
+        sum = sum.saturating_add(value);
+        if part.relation == TotalRelation::Gte {
+            relation = TotalRelation::Gte;
+        }
+    }
+    if let TrackTotal::UpTo { limit } = track {
+        if sum > limit {
+            return Some(TotalHits {
+                value: limit.to_string(),
+                relation: TotalRelation::Gte,
+            });
+        }
+    }
+    Some(TotalHits {
+        value: sum.to_string(),
+        relation,
+    })
 }
 
 fn make_cursor(offset: usize) -> String {
