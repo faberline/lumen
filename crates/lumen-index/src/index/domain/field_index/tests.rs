@@ -674,8 +674,8 @@ fn date_schema_is_accepted_by_validate_schema() {
 }
 
 #[test]
-fn date_spec_is_refused_with_not_indexed_yet() {
-    let spec = crate::shared_kernel::types::schema::FieldSpec {
+fn date_spec_builds_an_index_of_type_date() {
+    let date_spec = crate::shared_kernel::types::schema::FieldSpec {
         field_type: crate::shared_kernel::types::schema::FieldType::Date,
         analyzer: None,
         multi: None,
@@ -687,12 +687,21 @@ fn date_spec_is_refused_with_not_indexed_yet() {
         scale: None,
         facetable: false,
     };
-    let Err(err) = super::FieldIndex::from_spec(&spec) else {
-        panic!("date must be refused until #411");
+    let index = super::FieldIndex::from_spec(&date_spec).expect("a date field can be created");
+    assert_eq!(
+        index.field_type(),
+        crate::shared_kernel::types::schema::FieldType::Date
+    );
+
+    // Negative control: a keyword field must stay a keyword field.
+    let keyword_spec = crate::shared_kernel::types::schema::FieldSpec {
+        field_type: crate::shared_kernel::types::schema::FieldType::Keyword,
+        ..date_spec
     };
-    assert!(
-        err.to_string().contains("not indexed yet"),
-        "error should say not indexed yet: {err}"
+    let keyword = super::FieldIndex::from_spec(&keyword_spec).expect("a keyword field is created");
+    assert_eq!(
+        keyword.field_type(),
+        crate::shared_kernel::types::schema::FieldType::Keyword
     );
 }
 
