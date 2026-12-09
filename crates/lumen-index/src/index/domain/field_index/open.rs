@@ -67,9 +67,20 @@ impl FieldIndex {
         if matches!(spec.storage_type(), FieldType::Boolean) {
             return Ok(FieldIndex::Boolean(BooleanIndex::default()));
         }
-        // An int64 field has no segment file yet (persistence is #407).
+        // An int64 field reopens from its `<field>.lseg` file when one exists;
+        // without the file it is the empty index. Values are exact `i64`.
         if matches!(spec.storage_type(), FieldType::Int64) {
-            return Ok(FieldIndex::Int64(Int64Index::default()));
+            let mut idx = Int64Index::default();
+            let path = dir.join(format!("{field_name}.lseg"));
+            if path.exists() {
+                let reader = crate::storage::infrastructure::segment::SegmentReader::open(&path)?;
+                for id in 0..reader.n_docs() {
+                    if let Some(value) = reader.int64_at(id) {
+                        idx.insert(id, value);
+                    }
+                }
+            }
+            return Ok(FieldIndex::Int64(idx));
         }
         // A decimal field has no segment file yet (persistence is the next child of #436).
         if matches!(spec.storage_type(), FieldType::Decimal) {

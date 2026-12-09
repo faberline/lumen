@@ -115,8 +115,15 @@ impl FieldIndex {
             FieldIndex::Boolean(_) => {
                 bail!("boolean field persistence is not supported yet (#431)")
             }
-            FieldIndex::Int64(_) => {
-                bail!("int64 field persistence is not supported yet (#407)")
+            FieldIndex::Int64(i) => {
+                let values: Vec<Option<i64>> = (0..n_docs)
+                    .map(|id| if live(id) { i.value_at(id) } else { None })
+                    .collect();
+                crate::storage::infrastructure::segment::int64_writer::write_int64_segment(
+                    &path,
+                    applied_seq,
+                    &values,
+                )
             }
             FieldIndex::Decimal { .. } => {
                 bail!("decimal field persistence is not indexed yet (next child of #436)")
@@ -342,8 +349,18 @@ impl FieldIndex {
             FieldIndex::Boolean(_) => {
                 bail!("boolean field persistence is not supported yet (#431)")
             }
-            FieldIndex::Int64(_) => {
-                bail!("int64 field persistence is not supported yet (#407)")
+            FieldIndex::Int64(i) => {
+                // The in-RAM index stays authoritative: the file only makes the
+                // field durable, so no reader is opened and nothing is dropped.
+                let values: Vec<Option<i64>> = (0..n_docs)
+                    .map(|id| if live(id) { i.value_at(id) } else { None })
+                    .collect();
+                crate::storage::infrastructure::segment::int64_writer::write_int64_segment(
+                    &path,
+                    applied_seq,
+                    &values,
+                )?;
+                Ok(None)
             }
             FieldIndex::Decimal { .. } => {
                 bail!("decimal field persistence is not indexed yet (next child of #436)")

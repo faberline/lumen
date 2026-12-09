@@ -160,40 +160,111 @@ fn int64_open_from_segment_needs_no_file() {
     assert!(matches!(fi, super::FieldIndex::Int64(_)));
 }
 
+/// 2^53 + 1: not exact in `f64`, so a lossy path would change it.
+const V3: i64 = 9_007_199_254_740_993;
+
 #[test]
-fn int64_seal_checkpoint_and_snapshot_return_a_typed_error() {
+fn int64_seal_and_snapshot_succeed() {
     let mut fi = super::FieldIndex::from_spec(&int64_spec()).unwrap();
     if let super::FieldIndex::Int64(i) = &mut fi {
         i.insert(1, i64::MAX);
     }
     let dir = tempfile::tempdir().unwrap();
 
-    let Err(err) = fi.write_segment_borrowed("n", dir.path(), 2, 1, &|_| true) else {
-        panic!("an int64 segment write must be refused");
-    };
-    assert!(err.to_string().contains("not supported yet"), "{err}");
+    fi.write_segment_borrowed("n", dir.path(), 2, 1, &|_| true)
+        .expect("an int64 segment write succeeds");
+    fi.seal_to_segment("n", dir.path(), 2, 1, &|_| true)
+        .expect("an int64 seal succeeds");
+    assert!(dir.path().join("n.lseg").exists());
 
-    let Err(err) = fi.seal_to_segment("n", dir.path(), 2, 1, &|_| true) else {
-        panic!("an int64 seal must be refused");
-    };
-    assert!(err.to_string().contains("not supported yet"), "{err}");
-
-    let interner = crate::index::domain::interner::Interner::default();
-    let Err(err) = fi.to_snapshot(&interner, &[1]) else {
-        panic!("an int64 snapshot must be refused");
-    };
-    assert!(err.to_string().contains("not supported yet"), "{err}");
-
-    assert!(
-        !dir.path().join("n.lseg").exists(),
-        "no int64 file format is written"
-    );
+    let mut interner = crate::index::domain::interner::Interner::default();
+    for name in ["a", "b", "c", "d"] {
+        interner.intern(name);
+    }
+    fi.to_snapshot(&interner, &[1])
+        .expect("an int64 snapshot succeeds");
 }
 
-/// A collection with an int64 field: its checkpoint, snapshot and seal return the typed
-/// "not supported yet" error, and no int64 file is written.
+/// Seal three exact values, reopen the file, and read the same values back.
 #[test]
-fn int64_collection_seal_and_snapshot_return_a_typed_error() {
+fn int64_seal_reopens_with_the_same_values() {
+    assert!(V3 as f64 as i64 != V3, "the constant must not fit in f64");
+    let mut fi = super::FieldIndex::from_spec(&int64_spec()).unwrap();
+    if let super::FieldIndex::Int64(i) = &mut fi {
+        i.insert(1, i64::MIN);
+        i.insert(2, i64::MAX);
+        i.insert(3, V3);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fi.seal_to_segment("n", dir.path(), 4, 1, &|_| true)
+        .expect("an int64 seal succeeds");
+
+    let reopened =
+        super::FieldIndex::open_from_segment(&int64_spec(), dir.path(), "n", None, false)
+            .expect("the sealed int64 field reopens");
+    let super::FieldIndex::Int64(i) = reopened else {
+        panic!("reopened as an int64 index");
+    };
+    assert_eq!(i.value_at(0), None);
+    assert_eq!(i.value_at(1), Some(i64::MIN));
+    assert_eq!(i.value_at(2), Some(i64::MAX));
+    assert_eq!(i.value_at(3), Some(V3));
+}
+
+/// A doc that is not live at seal time is not written to the file.
+#[test]
+fn int64_seal_drops_a_dead_doc() {
+    let mut fi = super::FieldIndex::from_spec(&int64_spec()).unwrap();
+    if let super::FieldIndex::Int64(i) = &mut fi {
+        i.insert(1, i64::MIN);
+        i.insert(2, i64::MAX);
+        i.insert(3, V3);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fi.seal_to_segment("n", dir.path(), 4, 1, &|id| id != 2)
+        .expect("an int64 seal succeeds");
+
+    let reopened =
+        super::FieldIndex::open_from_segment(&int64_spec(), dir.path(), "n", None, false)
+            .expect("the sealed int64 field reopens");
+    let super::FieldIndex::Int64(i) = reopened else {
+        panic!("reopened as an int64 index");
+    };
+    assert_eq!(i.value_at(2), None);
+    assert_eq!(i.value_at(1), Some(i64::MIN));
+    assert_eq!(i.value_at(3), Some(V3));
+}
+
+/// Negative control: a `number` field still seals and reloads as before.
+#[test]
+fn number_field_seals_and_reloads_as_before() {
+    use crate::index::domain::sortable_f64::SortableF64;
+
+    let number_spec = crate::shared_kernel::types::schema::FieldSpec {
+        field_type: crate::shared_kernel::types::schema::FieldType::Number,
+        ..int64_spec()
+    };
+    let mut number = NumberIndex::default();
+    number.forward.insert(1, SortableF64::new(1.5).unwrap());
+    number.forward.insert(2, SortableF64::new(-2.0).unwrap());
+    let mut fi = super::FieldIndex::Number(number);
+    let dir = tempfile::tempdir().unwrap();
+    fi.seal_to_segment("n", dir.path(), 3, 1, &|_| true)
+        .expect("a number seal succeeds");
+
+    let reopened = super::FieldIndex::open_from_segment(&number_spec, dir.path(), "n", None, false)
+        .expect("the sealed number field reopens");
+    let super::FieldIndex::Number(n) = reopened else {
+        panic!("reopened as a number index");
+    };
+    assert_eq!(n.live_number_at(1).map(|v| v.to_f64()), Some(1.5));
+    assert_eq!(n.live_number_at(2).map(|v| v.to_f64()), Some(-2.0));
+}
+
+/// A collection with an int64 field: its snapshot and seal succeed, its checkpoint
+/// still returns the typed "not supported yet" error (the next child inverts it).
+#[test]
+fn int64_collection_snapshot_and_seal_succeed_and_checkpoint_stays_refused() {
     use crate::index::domain::collection::Collection;
     use crate::shared_kernel::types::schema::FieldType;
 
@@ -211,26 +282,21 @@ fn int64_collection_seal_and_snapshot_return_a_typed_error() {
         i.insert(1, 7);
     }
 
-    let Err(err) = collection.to_snapshot() else {
-        panic!("a collection snapshot with an int64 field must be refused");
-    };
-    assert!(err.to_string().contains("not supported yet"), "{err}");
+    collection
+        .to_snapshot()
+        .expect("a collection snapshot with an int64 field succeeds");
 
     collection.interner.intern("doc");
     let Err(err) = collection.checkpoint_value("n", "doc") else {
-        panic!("an int64 checkpoint must be refused");
+        panic!("an int64 checkpoint must stay refused until the next child");
     };
     assert!(err.to_string().contains("not supported yet"), "{err}");
 
     let dir = tempfile::tempdir().unwrap();
-    let Err(err) = collection.seal_to_segments(dir.path(), 1) else {
-        panic!("a collection seal with an int64 field must be refused");
-    };
-    assert!(err.to_string().contains("not supported yet"), "{err}");
-    assert!(
-        !dir.path().join("n.lseg").exists(),
-        "no int64 file format is written"
-    );
+    collection
+        .seal_to_segments(dir.path(), 1)
+        .expect("a collection seal with an int64 field succeeds");
+    assert!(dir.path().join("n.lseg").exists());
 }
 
 /// Reads of an int64 index: `holds` per id, and the distinct values held.
