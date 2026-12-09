@@ -167,4 +167,33 @@ mod tests {
         assert_eq!(second.hits[0].external_id, "a");
         assert_eq!(fast.hits[0].external_id, "a");
     }
+
+    #[test]
+    fn cbor_response_carries_total_hits() {
+        use crate::shared_kernel::types::search::{TotalHits, TotalRelation};
+
+        let total_hits = TotalHits {
+            value: "7".into(),
+            relation: TotalRelation::Eq,
+        };
+        let response = NativeSearchResponse::Ok {
+            response: SearchResponse {
+                total_hits: Some(total_hits.clone()),
+                hits: vec![],
+                total: 7,
+                cursor: None,
+                took_ms: 0,
+                took_us: 0,
+            },
+        };
+        let frame = crate::index::interfaces::native_wire::codec::encode_frame(&response).unwrap();
+        // `read_frame` hands the decoder the payload without the 4-byte length prefix.
+        match decode_response(&frame[4..]).unwrap() {
+            NativeSearchResponse::Ok { response } => {
+                assert_eq!(response.total_hits, Some(total_hits));
+                assert_eq!(response.total, 7);
+            }
+            NativeSearchResponse::Err { message } => panic!("unexpected error: {message}"),
+        }
+    }
 }
