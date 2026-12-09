@@ -9,7 +9,9 @@ use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::index::interfaces::native_wire::{NativeSearchRequest, NativeSearchResponse};
-use crate::shared_kernel::types::search::{SearchHit, SearchRequest, SearchResponse};
+use crate::shared_kernel::types::search::{
+    SearchHit, SearchRequest, SearchResponse, TotalHits, TotalRelation,
+};
 
 const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 const FAST_MAGIC: &[u8; 3] = b"LMN";
@@ -153,6 +155,18 @@ pub(super) fn encode_fast_response(response: &SearchResponse) -> Result<Vec<u8>>
         put_str(&mut payload, &hit.external_id)?;
         payload.extend_from_slice(&hit.score.unwrap_or(f32::NAN).to_bits().to_be_bytes());
     }
+    // Trailer: flag 0 = no total_hits; flag 1 = relation (0 eq, 1 gte) and the value.
+    match &response.total_hits {
+        None => payload.push(0),
+        Some(total_hits) => {
+            payload.push(1);
+            payload.push(match total_hits.relation {
+                TotalRelation::Eq => 0,
+                TotalRelation::Gte => 1,
+            });
+            put_str(&mut payload, &total_hits.value)?;
+        }
+    }
     frame_payload(payload)
 }
 
@@ -175,6 +189,26 @@ pub(super) fn decode_fast_response(frame: &[u8]) -> Result<SearchResponse> {
         let score = if raw.is_nan() { None } else { Some(raw) };
         hits.push(SearchHit { external_id, score });
     }
+    // An older server ends the frame after the hits: then there is no trailer.
+    let total_hits = if pos == frame.len() {
+        None
+    } else {
+        match take(frame, &mut pos, 1)?[0] {
+            0 => None,
+            1 => {
+                let relation = match take(frame, &mut pos, 1)?[0] {
+                    0 => TotalRelation::Eq,
+                    1 => TotalRelation::Gte,
+                    tag => bail!("unknown native total_hits relation {tag}"),
+                };
+                Some(TotalHits {
+                    value: take_str(frame, &mut pos)?,
+                    relation,
+                })
+            }
+            tag => bail!("unknown native total_hits flag {tag}"),
+        }
+    };
     if pos != frame.len() {
         bail!(
             "native fast response has {} trailing bytes",
@@ -182,7 +216,7 @@ pub(super) fn decode_fast_response(frame: &[u8]) -> Result<SearchResponse> {
         );
     }
     Ok(SearchResponse {
-        total_hits: None,
+        total_hits,
         hits,
         total,
         cursor: None,
@@ -295,5 +329,63 @@ mod tests {
         assert_eq!(got, [("a", Some(2.5)), ("b", None)]);
         assert_eq!(decoded.total, 2);
         assert_eq!(decoded.took_us, 7);
+    }
+
+    fn fast_resp(total_hits: Option<TotalHits>) -> SearchResponse {
+        SearchResponse {
+            total_hits,
+            hits: vec![SearchHit {
+                external_id: "a".into(),
+                score: Some(1.0),
+            }],
+            total: 1,
+            cursor: None,
+            took_ms: 0,
+            took_us: 3,
+        }
+    }
+
+    #[test]
+    fn fast_response_roundtrips_total_hits() {
+        let some = TotalHits {
+            value: "9007199254740993".into(),
+            relation: TotalRelation::Gte,
+        };
+        let frame = encode_fast_response(&fast_resp(Some(some.clone()))).unwrap();
+        let decoded = decode_fast_response(&frame[4..]).unwrap();
+        assert_eq!(decoded.total_hits, Some(some));
+
+        let frame = encode_fast_response(&fast_resp(None)).unwrap();
+        let decoded = decode_fast_response(&frame[4..]).unwrap();
+        assert_eq!(decoded.total_hits, None);
+    }
+
+    #[test]
+    fn fast_response_without_trailer_decodes_total_hits_as_none() {
+        let mut payload = encode_fast_response(&fast_resp(None)).unwrap()[4..].to_vec();
+        // An older server stops after the hits: no trailer byte at all.
+        payload.pop();
+        let decoded = decode_fast_response(&payload).unwrap();
+        assert_eq!(decoded.total_hits, None);
+        assert_eq!(decoded.total, 1);
+    }
+
+    #[test]
+    fn fast_response_rejects_an_unknown_total_hits_flag() {
+        let mut payload = encode_fast_response(&fast_resp(None)).unwrap()[4..].to_vec();
+        *payload.last_mut().unwrap() = 2;
+        let err = decode_fast_response(&payload).unwrap_err();
+        assert!(
+            err.to_string().contains("unknown native total_hits flag 2"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn fast_response_rejects_trailing_bytes_after_the_trailer() {
+        let mut payload = encode_fast_response(&fast_resp(None)).unwrap()[4..].to_vec();
+        payload.push(0);
+        let err = decode_fast_response(&payload).unwrap_err();
+        assert!(err.to_string().contains("trailing bytes"), "{err}");
     }
 }

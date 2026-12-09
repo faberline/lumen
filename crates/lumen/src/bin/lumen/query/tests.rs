@@ -5,7 +5,7 @@ use crate::cli::client::{QueryDuplicatesArgs, QuerySearchArgs, QueryTarget};
 #[cfg(any(test, feature = "backup"))]
 use crate::query::{
     build_duplicates_body, build_index_body, build_search_body, build_search_query_node,
-    parse_field_value, parse_index_item, resolve_base_url,
+    parse_field_value, parse_index_item, render_search_output, resolve_base_url,
 };
 
 // -----------------------------------------------------------------
@@ -173,3 +173,18 @@ fn build_duplicates_body_matches_duplicates_request_shape() {
 // keeps its own tests there and is simply no longer called from here
 // (#2873) — the integration gate for that is
 // `tests/it/cli_credential_paths_retired.rs`.
+
+#[test]
+fn search_output_keeps_total_hits() {
+    let resp = serde_json::json!({
+        "hits": [],
+        "total": 7,
+        "total_hits": {"value": "7", "relation": "gte"},
+        "took_ms": 0
+    });
+    let out = render_search_output(&resp).unwrap();
+    let back: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(back["total"], 7);
+    assert_eq!(back["total_hits"]["value"], "7");
+    assert_eq!(back["total_hits"]["relation"], "gte");
+}
