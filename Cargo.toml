@@ -9,7 +9,7 @@ members = ["crates/*"]
 # lumen owns its version and releases independently (see CONTRIBUTING.md
 # "Releasing"). Every member inherits this version; the release scripts and
 # workflows read the first column-0 `version = "` line of this file.
-version = "0.6.2"
+version = "0.6.3"
 edition = "2021"
 authors = ["Faberline contributors"]
 license = "MIT"

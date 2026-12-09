@@ -2,7 +2,7 @@
 
 This template patches an existing application Deployment so that it can call
 Lumen with a Managed KSA identity. It is separate from `k8s/overlays/template`,
-which is the Standalone runtime template. The template version is `0.6.2`.
+which is the Standalone runtime template. The template version is `0.6.3`.
 
 It creates no Namespace, ServiceAccount or Secret. Your application must
 already have its own ServiceAccount and runtime CA ConfigMap.
