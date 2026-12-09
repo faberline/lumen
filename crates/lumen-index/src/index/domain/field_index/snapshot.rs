@@ -253,6 +253,7 @@ impl FieldIndex {
                     fwd.insert(id, v);
                 }
                 FieldIndex::Keyword(KeywordIndex {
+                    declared_date: false, // date persistence is #461
                     dup_values: dup_values_of(&t),
                     terms: t,
                     dense_forward: Vec::new(),

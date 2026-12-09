@@ -117,7 +117,10 @@ impl FieldIndex {
                 }
             }
             FieldType::Boolean => FieldIndex::Boolean(BooleanIndex::default()),
-            FieldType::Date => return Err(anyhow!("field type `date` is not indexed yet")),
+            FieldType::Date => FieldIndex::Keyword(KeywordIndex {
+                declared_date: true,
+                ..KeywordIndex::default()
+            }),
             FieldType::Timestamp => {
                 return Err(anyhow!("field type `timestamp` is not indexed yet"))
             }
@@ -139,7 +142,13 @@ impl FieldIndex {
     pub(in crate::index) fn field_type(&self) -> FieldType {
         match self {
             FieldIndex::Text { .. } => FieldType::Text,
-            FieldIndex::Keyword(_) => FieldType::Keyword,
+            FieldIndex::Keyword(k) => {
+                if k.declared_date {
+                    FieldType::Date
+                } else {
+                    FieldType::Keyword
+                }
+            }
             FieldIndex::Number(_) => FieldType::Number,
             FieldIndex::Set(_) => FieldType::Set,
             FieldIndex::Vector { .. } => FieldType::Vector,
