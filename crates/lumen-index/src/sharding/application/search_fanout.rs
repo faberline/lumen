@@ -140,6 +140,7 @@ where
     };
 
     SearchResponse {
+        total_hits: None,
         hits: page,
         total,
         cursor,

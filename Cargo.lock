@@ -3089,7 +3089,7 @@ checksum = "112b39cec0b298b6c1999fee3e31427f74f676e4cb9879ed1a121b43661a4154"
 
 [[package]]
 name = "lumen"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3152,7 +3152,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-access"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3171,7 +3171,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-index"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3230,7 +3230,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-operator"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3259,7 +3259,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-replication"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "anyhow",
  "lumen-shared-kernel",
@@ -3269,7 +3269,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-shared-kernel"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "anyhow",
  "serde",
@@ -3279,7 +3279,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-storage"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "anyhow",
  "bytemuck",

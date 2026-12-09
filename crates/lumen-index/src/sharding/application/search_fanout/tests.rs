@@ -149,6 +149,7 @@ fn search_req(sort: Option<Vec<SortSpec>>) -> SearchRequest {
 
 fn search_resp<const N: usize>(hits: [SearchHit; N], total: u64) -> SearchResponse {
     SearchResponse {
+        total_hits: None,
         hits: hits.into(),
         total,
         cursor: None,
