@@ -241,6 +241,13 @@ async fn query_token(target: &QueryTarget) -> Result<Option<service_auth::k8s::P
     Ok(None)
 }
 
+/// The text `lumen query search` prints: the server JSON as it is, so
+/// `total_hits` reaches the user next to `total`.
+#[cfg(any(test, feature = "backup"))]
+fn render_search_output(resp: &serde_json::Value) -> Result<String> {
+    serde_json::to_string_pretty(resp).context("render search response")
+}
+
 /// `lumen query` dispatch (#1321, R3): resolves `--url` via `QueryTarget`,
 /// assembles the exact wire body, and POSTs/GETs it. No REPL, no new HTTP
 /// endpoint.
@@ -252,13 +259,6 @@ async fn query_token(target: &QueryTarget) -> Result<Option<service_auth::k8s::P
 /// `auth: required` answers 401 — the honest failure (AC4). What #2873 removed
 /// and did not come back is the silent path: quietly reaching into a Secret
 /// for a shared token nobody named.
-/// The text `lumen query search` prints: the server JSON as it is, so
-/// `total_hits` reaches the user next to `total`.
-#[cfg(any(test, feature = "backup"))]
-fn render_search_output(resp: &serde_json::Value) -> Result<String> {
-    serde_json::to_string_pretty(resp).context("render search response")
-}
-
 #[cfg(feature = "backup")]
 pub(crate) async fn dispatch_query(args: QueryArgs) -> Result<()> {
     match args.command {
