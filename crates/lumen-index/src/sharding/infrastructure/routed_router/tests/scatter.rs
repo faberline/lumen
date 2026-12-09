@@ -175,6 +175,7 @@ async fn topology_revision_merged_score_order_and_total_sum() {
         (
             StatusCode::OK,
             Json(SearchResponse {
+                total_hits: None,
                 hits: vec![
                     SearchHit {
                         external_id: "doc-remote-high".into(),
@@ -224,6 +225,7 @@ async fn topology_revision_different_map_version_scatter_still_succeeds() {
         (
             StatusCode::OK,
             Json(SearchResponse {
+                total_hits: None,
                 hits: vec![SearchHit {
                     external_id: "doc-remote".into(),
                     score: Some(2.0),
@@ -386,6 +388,7 @@ async fn cross_collection_independence() {
         "coll-a" => (
             StatusCode::OK,
             Json(SearchResponse {
+                total_hits: None,
                 hits: vec![SearchHit {
                     external_id: "doc-remote-a".into(),
                     score: Some(3.0),
@@ -448,6 +451,7 @@ async fn cancellation_aborted_future_leaves_router_usable() {
             (
                 StatusCode::OK,
                 Json(SearchResponse {
+                    total_hits: None,
                     hits: vec![SearchHit {
                         external_id: "doc-remote".into(),
                         score: Some(4.0),
@@ -483,6 +487,7 @@ async fn cancellation_aborted_future_leaves_router_usable() {
         (
             StatusCode::OK,
             Json(SearchResponse {
+                total_hits: None,
                 hits: vec![SearchHit {
                     external_id: "doc-remote-fast".into(),
                     score: Some(2.0),

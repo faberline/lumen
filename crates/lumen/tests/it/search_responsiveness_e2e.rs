@@ -40,6 +40,7 @@ impl SearchBackend for GatedSearch {
             *count -= 1;
         }
         Ok(SearchResponse {
+            total_hits: None,
             hits: vec![SearchHit {
                 external_id: collection_id.to_string(),
                 score: Some(1.0),
