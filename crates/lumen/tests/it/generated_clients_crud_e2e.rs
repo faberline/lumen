@@ -1497,3 +1497,679 @@ async fn generated_rust_client_idempotency_key_contract() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+// Retry-After and capped backoff with injected clocks (issue #78). No test waits:
+// each generated client sleeps through a recording sleeper, the random source is
+// fixed, and the wall clock is set where a `Retry-After` HTTP date is read.
+
+/// A mock that answers each hit with its scripted status and optional `Retry-After`, then 200.
+struct HeaderMockState {
+    hits: std::sync::atomic::AtomicUsize,
+    script: Vec<(u16, Option<String>)>,
+}
+
+async fn header_mock_answer(
+    axum::extract::State(state): axum::extract::State<Arc<HeaderMockState>>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let n = state.hits.fetch_add(1, Ordering::SeqCst);
+    let (code, retry_after) = state.script.get(n).cloned().unwrap_or((200, None));
+    let status = axum::http::StatusCode::from_u16(code).expect("valid scripted status");
+    let body = if status.is_success() {
+        "true"
+    } else {
+        r#"{"error":"unavailable","message":"scripted"}"#
+    };
+    let mut response = (
+        status,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        body,
+    )
+        .into_response();
+    if let Some(value) = retry_after {
+        response.headers_mut().insert(
+            axum::http::header::RETRY_AFTER,
+            axum::http::HeaderValue::from_str(&value).expect("valid Retry-After value"),
+        );
+    }
+    response
+}
+
+struct HeaderMock {
+    base_url: String,
+    state: Arc<HeaderMockState>,
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+impl HeaderMock {
+    async fn start(script: Vec<(u16, Option<String>)>) -> Self {
+        let state = Arc::new(HeaderMockState {
+            hits: std::sync::atomic::AtomicUsize::new(0),
+            script,
+        });
+        let app = axum::Router::new()
+            .fallback(header_mock_answer)
+            .with_state(state.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind header mock");
+        let addr: SocketAddr = listener.local_addr().expect("header mock address");
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let handle = tokio::spawn(async move {
+            service_http::serve(listener, app, async {
+                let _ = rx.await;
+            })
+            .await;
+        });
+        // A connect does not send HTTP, so no scripted answer is used up.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while tokio::net::TcpStream::connect(addr).await.is_err() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "header mock did not start at {addr}"
+            );
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        Self {
+            base_url: format!("http://{addr}"),
+            state,
+            shutdown: Some(tx),
+            handle,
+        }
+    }
+
+    fn hits(&self) -> usize {
+        self.state.hits.load(Ordering::SeqCst)
+    }
+
+    async fn shutdown(mut self) {
+        if let Some(tx) = self.shutdown.take() {
+            let _ = tx.send(());
+        }
+        let _ = tokio::time::timeout(Duration::from_secs(6), self.handle).await;
+    }
+}
+
+struct SleepScenario {
+    name: &'static str,
+    operation: &'static str,
+    script: &'static [(u16, Option<&'static str>)],
+    random: f64,
+    max_delay_ms: u64,
+    deadline_ms: Option<u64>,
+    cancel_in_sleep: bool,
+    wall_epoch_s: Option<u64>,
+    outcome: &'static str,
+    hits: usize,
+    sleeps_ms: &'static [f64],
+}
+
+/// Common policy of every scenario: 4 attempts, base delay 100 ms, jitter 0.2.
+/// Row 4 (`no_retry_after_control`) is the negative control: without the header the
+/// wait is the jittered backoff, so a client that ignores `Retry-After` fails row 1.
+const SLEEP_SCENARIOS: [SleepScenario; 10] = [
+    SleepScenario {
+        name: "retry_after_seconds",
+        operation: "read",
+        script: &[(429, Some("2")), (200, None)],
+        random: 0.5,
+        max_delay_ms: 5000,
+        deadline_ms: None,
+        cancel_in_sleep: false,
+        wall_epoch_s: None,
+        outcome: "ok",
+        hits: 2,
+        sleeps_ms: &[2000.0],
+    },
+    SleepScenario {
+        name: "retry_after_http_date",
+        operation: "read",
+        script: &[(503, Some("Sun, 06 Nov 1994 08:49:40 GMT")), (200, None)],
+        random: 0.5,
+        max_delay_ms: 5000,
+        deadline_ms: None,
+        cancel_in_sleep: false,
+        wall_epoch_s: Some(784111777),
+        outcome: "ok",
+        hits: 2,
+        sleeps_ms: &[3000.0],
+    },
+    SleepScenario {
+        name: "retry_after_capped",
+        operation: "read",
+        script: &[(503, Some("60")), (200, None)],
+        random: 0.5,
+        max_delay_ms: 5000,
+        deadline_ms: None,
+        cancel_in_sleep: false,
+        wall_epoch_s: None,
+        outcome: "ok",
+        hits: 2,
+        sleeps_ms: &[5000.0],
+    },
+    SleepScenario {
+        name: "no_retry_after_control",
+        operation: "read",
+        script: &[(429, None), (200, None)],
+        random: 0.5,
+        max_delay_ms: 5000,
+        deadline_ms: None,
+        cancel_in_sleep: false,
+        wall_epoch_s: None,
+        outcome: "ok",
+        hits: 2,
+        sleeps_ms: &[90.0],
+    },
+    SleepScenario {
+        name: "backoff_cap_jitter_mid",
+        operation: "read",
+        script: &[(503, None), (503, None), (503, None), (200, None)],
+        random: 0.5,
+        max_delay_ms: 250,
+        deadline_ms: None,
+        cancel_in_sleep: false,
+        wall_epoch_s: None,
+        outcome: "ok",
+        hits: 4,
+        sleeps_ms: &[90.0, 180.0, 225.0],
+    },
+    SleepScenario {
+        name: "backoff_jitter_low",
+        operation: "read",
+        script: &[(503, None), (503, None), (503, None), (200, None)],
+        random: 0.0,
+        max_delay_ms: 250,
+        deadline_ms: None,
+        cancel_in_sleep: false,
+        wall_epoch_s: None,
+        outcome: "ok",
+        hits: 4,
+        sleeps_ms: &[80.0, 160.0, 200.0],
+    },
+    SleepScenario {
+        name: "attempts_exhausted",
+        operation: "read",
+        script: &[(503, None), (503, None), (503, None), (503, None)],
+        random: 0.5,
+        max_delay_ms: 5000,
+        deadline_ms: None,
+        cancel_in_sleep: false,
+        wall_epoch_s: None,
+        outcome: "failed",
+        hits: 4,
+        sleeps_ms: &[90.0, 180.0, 360.0],
+    },
+    SleepScenario {
+        name: "deadline_exhausted",
+        operation: "read",
+        script: &[(503, Some("5")), (200, None)],
+        random: 0.5,
+        max_delay_ms: 5000,
+        deadline_ms: Some(1000),
+        cancel_in_sleep: false,
+        wall_epoch_s: None,
+        outcome: "deadline",
+        hits: 1,
+        sleeps_ms: &[],
+    },
+    SleepScenario {
+        name: "cancel_during_wait",
+        operation: "read",
+        script: &[(503, None), (200, None)],
+        random: 0.5,
+        max_delay_ms: 5000,
+        deadline_ms: None,
+        cancel_in_sleep: true,
+        wall_epoch_s: None,
+        outcome: "cancelled",
+        hits: 1,
+        sleeps_ms: &[90.0],
+    },
+    SleepScenario {
+        name: "non_retryable_once",
+        operation: "mutate",
+        script: &[(503, Some("1")), (200, None)],
+        random: 0.5,
+        max_delay_ms: 5000,
+        deadline_ms: None,
+        cancel_in_sleep: false,
+        wall_epoch_s: None,
+        outcome: "failed",
+        hits: 1,
+        sleeps_ms: &[],
+    },
+];
+
+fn sleep_script(s: &SleepScenario) -> Vec<(u16, Option<String>)> {
+    s.script
+        .iter()
+        .map(|(code, retry_after)| (*code, retry_after.map(str::to_string)))
+        .collect()
+}
+
+/// The arguments of the client programs: base URL, operation, max delay (ms), random
+/// value, deadline (ms or `-`), wall-clock epoch seconds (or `-`), cancel in sleep (0/1).
+fn sleep_args(base_url: &str, s: &SleepScenario) -> Vec<String> {
+    vec![
+        base_url.to_string(),
+        s.operation.to_string(),
+        s.max_delay_ms.to_string(),
+        s.random.to_string(),
+        s.deadline_ms.map_or("-".to_string(), |ms| ms.to_string()),
+        s.wall_epoch_s
+            .map_or("-".to_string(), |secs| secs.to_string()),
+        if s.cancel_in_sleep { "1" } else { "0" }.to_string(),
+    ]
+}
+
+/// Reads the `RESULT <outcome> <sleeps in ms, comma separated>` line of a client program.
+fn parse_result(stdout: &str) -> (String, Vec<f64>) {
+    let line = stdout
+        .lines()
+        .find(|line| line.starts_with("RESULT "))
+        .unwrap_or_else(|| panic!("no RESULT line in output:\n{stdout}"));
+    let mut parts = line.splitn(3, ' ').skip(1);
+    let outcome = parts.next().unwrap_or_default().to_string();
+    let sleeps = parts
+        .next()
+        .unwrap_or("")
+        .split(',')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            part.parse::<f64>()
+                .unwrap_or_else(|_| panic!("bad sleep {part:?} in {line:?}"))
+        })
+        .collect();
+    (outcome, sleeps)
+}
+
+fn assert_scenario(lang: &str, s: &SleepScenario, stdout: &str, hits: usize) {
+    let (outcome, sleeps) = parse_result(stdout);
+    assert_eq!(outcome, s.outcome, "{lang} {}: outcome", s.name);
+    assert_eq!(hits, s.hits, "{lang} {}: hits", s.name);
+    assert_eq!(
+        sleeps.len(),
+        s.sleeps_ms.len(),
+        "{lang} {}: sleeps {sleeps:?}",
+        s.name
+    );
+    for (got, want) in sleeps.iter().zip(s.sleeps_ms) {
+        assert!(
+            (got - want).abs() < 0.01,
+            "{lang} {}: slept {got} ms, expected {want} ms",
+            s.name
+        );
+    }
+}
+
+const SLEEP_TS_SMOKE: &str = r#"
+declare const process: { argv: string[]; exit(code?: number): never };
+import { createLumenClient } from "./client";
+import { CancelledError, DeadlineExceededError } from "./runtime";
+
+async function main() {
+  const [baseUrl, operation, maxDelay, random, deadline, wall, cancel] = process.argv.slice(2);
+  const sleeps: number[] = [];
+  const controller = new AbortController();
+  const wallSeconds = wall === "-" ? undefined : Number(wall);
+  const client = createLumenClient({
+    baseUrl,
+    retry: {
+      maxAttempts: 4,
+      baseDelayMs: 100,
+      maxDelayMs: Number(maxDelay),
+      jitter: 0.2,
+      random: () => Number(random),
+      now: wallSeconds === undefined ? undefined : () => wallSeconds * 1000,
+      sleep: async (ms: number) => {
+        sleeps.push(ms);
+        if (cancel === "1") controller.abort();
+      },
+    },
+  });
+  const options = {
+    signal: controller.signal,
+    timeoutMs: deadline === "-" ? undefined : Number(deadline),
+  };
+  let outcome = "ok";
+  try {
+    if (operation === "mutate") {
+      await client.mutateThing(options);
+    } else {
+      await client.readThing(options);
+    }
+  } catch (err) {
+    if (err instanceof DeadlineExceededError) outcome = "deadline";
+    else if (err instanceof CancelledError) outcome = "cancelled";
+    else outcome = "failed";
+  }
+  console.log(`RESULT ${outcome} ${sleeps.join(",")}`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_typescript_client_waits_by_retry_after_and_backoff() {
+    require_command("node");
+    require_command("tsc");
+
+    let dir = unique_temp_dir("ts-sleep");
+    write_output_for_spec(&dir, Lang::Ts, RETRY_FIXTURE_SPEC);
+    fs::write(dir.join("sleep_smoke.ts"), SLEEP_TS_SMOKE).expect("write TypeScript sleep smoke");
+    let dist = dir.join("dist");
+    let tsc = Command::new("tsc")
+        .current_dir(&dir)
+        .args([
+            "--target",
+            "ES2022",
+            "--module",
+            "commonjs",
+            "--lib",
+            "ES2022,DOM",
+            "--skipLibCheck",
+            "--outDir",
+            dist.to_str().unwrap(),
+            "runtime.ts",
+            "types.ts",
+            "client.ts",
+            "sleep_smoke.ts",
+        ])
+        .output()
+        .expect("run tsc for generated TypeScript sleep smoke");
+    assert!(
+        tsc.status.success(),
+        "generated TypeScript sleep compile failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&tsc.stdout),
+        String::from_utf8_lossy(&tsc.stderr)
+    );
+
+    for scenario in &SLEEP_SCENARIOS {
+        let mock = HeaderMock::start(sleep_script(scenario)).await;
+        let node = Command::new("node")
+            .arg(dist.join("sleep_smoke.js"))
+            .args(sleep_args(&mock.base_url, scenario))
+            .output()
+            .expect("run generated TypeScript sleep smoke");
+        assert!(
+            node.status.success(),
+            "TypeScript sleep scenario {} failed\nstdout:\n{}\nstderr:\n{}",
+            scenario.name,
+            String::from_utf8_lossy(&node.stdout),
+            String::from_utf8_lossy(&node.stderr)
+        );
+        assert_scenario(
+            "TypeScript",
+            scenario,
+            &String::from_utf8_lossy(&node.stdout),
+            mock.hits(),
+        );
+        mock.shutdown().await;
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The Python program of one scenario. The values are written into the script, so the
+/// same program text serves the sync client and, for `cancel_in_sleep`, the async client.
+fn sleep_python(dir: &Path, base_url: &str, s: &SleepScenario) -> String {
+    let deadline = s
+        .deadline_ms
+        .map_or("None".to_string(), |ms| format!("{:?}", ms as f64 / 1000.0));
+    let wall = s
+        .wall_epoch_s
+        .map_or("None".to_string(), |secs| secs.to_string());
+    format!(
+        r#"
+import asyncio
+import sys
+sys.path.insert(0, {dir:?})
+from generated_api.client import AsyncClient, CancelledError, Client, DeadlineExceededError, RetryPolicy
+
+sleeps = []
+operation = {operation:?}
+deadline_s = {deadline}
+wall = {wall}
+cancel_in_sleep = {cancel}
+
+def policy(**extra):
+    options = dict(max_attempts=4, base_delay=0.1, max_delay={max_delay:?}, jitter=0.2, random=lambda: {random:?})
+    if wall is not None:
+        options["wall_clock"] = lambda: float(wall)
+    options.update(extra)
+    return RetryPolicy(**options)
+
+def outcome_of(exc):
+    if isinstance(exc, DeadlineExceededError):
+        return "deadline"
+    if isinstance(exc, CancelledError):
+        return "cancelled"
+    return "failed"
+
+def record(seconds):
+    sleeps.append(seconds * 1000)
+
+if cancel_in_sleep:
+    async def run():
+        event = asyncio.Event()
+
+        async def sleeper(seconds):
+            record(seconds)
+            event.set()
+
+        client = AsyncClient({base:?}, retry=policy(sleep=sleeper))
+        try:
+            await client.read_thing(timeout=deadline_s, cancel_event=event)
+            return "ok"
+        except Exception as exc:
+            return outcome_of(exc)
+        finally:
+            await client.aclose()
+
+    outcome = asyncio.run(run())
+else:
+    client = Client({base:?}, retry=policy(sleep=record))
+    call = client.read_thing if operation == "read" else client.mutate_thing
+    try:
+        call(timeout=deadline_s)
+        outcome = "ok"
+    except Exception as exc:
+        outcome = outcome_of(exc)
+
+print("RESULT " + outcome + " " + ",".join(repr(x) for x in sleeps))
+"#,
+        dir = dir.display().to_string(),
+        operation = s.operation,
+        deadline = deadline,
+        wall = wall,
+        cancel = if s.cancel_in_sleep { "True" } else { "False" },
+        max_delay = s.max_delay_ms as f64 / 1000.0,
+        random = s.random,
+        base = base_url,
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_python_client_waits_by_retry_after_and_backoff() {
+    let dir = unique_temp_dir("py-sleep");
+    let pkg = dir.join("generated_api");
+    write_output_for_spec(&pkg, Lang::Py, RETRY_FIXTURE_SPEC);
+
+    for scenario in &SLEEP_SCENARIOS {
+        let mock = HeaderMock::start(sleep_script(scenario)).await;
+        let script = sleep_python(&dir, &mock.base_url, scenario);
+        let output = super::spec_gen_e2e::run_generated_python(
+            &pkg.join(".toolchain"),
+            &["-c", &script],
+            None,
+            &[],
+        )
+        .expect("run generated Python sleep smoke");
+        assert!(
+            output.status.success(),
+            "Python sleep scenario {} failed\nstdout:\n{}\nstderr:\n{}",
+            scenario.name,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_scenario(
+            "Python",
+            scenario,
+            &String::from_utf8_lossy(&output.stdout),
+            mock.hits(),
+        );
+        mock.shutdown().await;
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+const SLEEP_RUST_MAIN: &str = r#"
+mod client;
+mod models;
+
+use std::fmt;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Records each wait instead of sleeping. The deadline keeps the real monotonic clock.
+struct TestClock {
+    sleeps: Mutex<Vec<f64>>,
+    random: f64,
+    wall: SystemTime,
+    cancel: Option<client::CancelToken>,
+}
+
+impl fmt::Debug for TestClock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("TestClock")
+    }
+}
+
+impl client::RetryClock for TestClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+    fn wall(&self) -> SystemTime {
+        self.wall
+    }
+    fn sleep(&self, duration: Duration) {
+        self.sleeps
+            .lock()
+            .expect("sleeps lock")
+            .push(duration.as_secs_f64() * 1000.0);
+        if let Some(cancel) = &self.cancel {
+            cancel.cancel();
+        }
+    }
+    fn random(&self) -> f64 {
+        self.random
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let base_url = args[1].clone();
+    let operation = args[2].as_str();
+    let max_delay_ms: u64 = args[3].parse().expect("max delay");
+    let random: f64 = args[4].parse().expect("random");
+    let deadline = (args[5] != "-").then(|| Duration::from_millis(args[5].parse().expect("deadline")));
+    let wall = if args[6] == "-" {
+        SystemTime::now()
+    } else {
+        UNIX_EPOCH + Duration::from_secs(args[6].parse().expect("wall epoch"))
+    };
+    let cancel_in_sleep = args[7] == "1";
+
+    let token = client::CancelToken::new();
+    let clock = Arc::new(TestClock {
+        sleeps: Mutex::new(Vec::new()),
+        random,
+        wall,
+        cancel: cancel_in_sleep.then(|| token.clone()),
+    });
+    let policy = client::TransportPolicy {
+        retry: Some(client::RetryPolicy {
+            max_attempts: 4,
+            base_delay: Duration::from_millis(100),
+            max_delay: Duration::from_millis(max_delay_ms),
+            jitter: 0.2,
+            clock: clock.clone(),
+            ..client::RetryPolicy::default()
+        }),
+        ..client::TransportPolicy::default()
+    };
+    let client = client::Client::with_policy(base_url, policy);
+    let options = client::CallOptions {
+        deadline,
+        cancel: cancel_in_sleep.then(|| token.clone()),
+        idempotency_key: None,
+    };
+    let outcome = match operation {
+        "mutate" => match client.mutate_thing_with(options) {
+            Ok(_) => "ok",
+            Err(client::ClientError::DeadlineExceeded(_)) => "deadline",
+            Err(client::ClientError::Cancelled) => "cancelled",
+            Err(_) => "failed",
+        },
+        _ => match client.read_thing_with(options) {
+            Ok(_) => "ok",
+            Err(client::ClientError::DeadlineExceeded(_)) => "deadline",
+            Err(client::ClientError::Cancelled) => "cancelled",
+            Err(_) => "failed",
+        },
+    };
+    let sleeps = clock.sleeps.lock().expect("sleeps lock").clone();
+    let joined: Vec<String> = sleeps.iter().map(|ms| ms.to_string()).collect();
+    println!("RESULT {outcome} {}", joined.join(","));
+}
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn generated_rust_client_waits_by_retry_after_and_backoff() {
+    require_command("cargo");
+
+    let dir = unique_temp_dir("rs-sleep");
+    let src = dir.join("src");
+    write_output_for_spec(&src, Lang::Rust, RETRY_FIXTURE_SPEC);
+    fs::write(dir.join("Cargo.toml"), RETRY_RUST_CARGO_TOML).expect("write Rust sleep Cargo.toml");
+    fs::write(src.join("main.rs"), SLEEP_RUST_MAIN).expect("write Rust sleep main");
+    let build = Command::new("cargo")
+        .arg("build")
+        .arg("--quiet")
+        .current_dir(&dir)
+        .output()
+        .expect("build generated Rust sleep smoke");
+    assert!(
+        build.status.success(),
+        "generated Rust sleep build failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let binary = dir.join("target/debug/generated-lumen-rust-retry-smoke");
+
+    for scenario in &SLEEP_SCENARIOS {
+        let mock = HeaderMock::start(sleep_script(scenario)).await;
+        let run = Command::new(&binary)
+            .args(sleep_args(&mock.base_url, scenario))
+            .output()
+            .expect("run generated Rust sleep smoke");
+        assert!(
+            run.status.success(),
+            "Rust sleep scenario {} failed\nstdout:\n{}\nstderr:\n{}",
+            scenario.name,
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_scenario(
+            "Rust",
+            scenario,
+            &String::from_utf8_lossy(&run.stdout),
+            mock.hits(),
+        );
+        mock.shutdown().await;
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
