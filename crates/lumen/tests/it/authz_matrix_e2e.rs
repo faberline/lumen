@@ -67,6 +67,10 @@ const NAMESPACE: &str = "serving";
 const COLLECTION: &str = "users";
 const RUNTIME: &str = "lumen-test";
 const RUNTIME_ONLY: &str = "system:serviceaccount:serving:lumen-runtime-only";
+const USER: &str = "system:serviceaccount:serving:lumen-user";
+const OTHER: &str = "system:serviceaccount:serving:lumen-other";
+const LEGACY: &str = "system:serviceaccount:serving:lumen-legacy";
+const OTHER_RUNTIME: &str = "lumen-other";
 
 const ADMIN: &str = "system:serviceaccount:serving:lumen-admin";
 const WRITER: &str = "system:serviceaccount:serving:lumen-writer";
@@ -96,6 +100,9 @@ impl Cluster {
             ("t-stranger", STRANGER),
             ("t-google", GOOGLE_USER),
             ("t-runtime-only", RUNTIME_ONLY),
+            ("t-user", USER),
+            ("t-other", OTHER),
+            ("t-legacy", LEGACY),
         ]);
         let mut cluster = Self {
             tokens,
@@ -112,6 +119,19 @@ impl Cluster {
         cluster.grant(WRITER, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
         cluster.grant(READER, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
         cluster.grant(RUNTIME_ONLY, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
+        // The caller of the success column: the runtime grant plus the verb
+        // grants that the handlers ask for.
+        cluster.grant(USER, RUNTIMES_RESOURCE, Some(RUNTIME), RUNTIME_VERB);
+        for verb in ["get", "update", "delete"] {
+            cluster.grant(USER, COLLECTIONS_RESOURCE, Some(COLLECTION), verb);
+            cluster.grant(OTHER, COLLECTIONS_RESOURCE, Some(COLLECTION), verb);
+            cluster.grant(LEGACY, COLLECTIONS_RESOURCE, Some(COLLECTION), verb);
+        }
+        cluster.grant(USER, ADMIN_RESOURCE, None, "delete");
+        cluster.grant(OTHER, ADMIN_RESOURCE, None, "delete");
+        cluster.grant(LEGACY, ADMIN_RESOURCE, None, "delete");
+        // A runtime grant for a different name does not open this runtime.
+        cluster.grant(OTHER, RUNTIMES_RESOURCE, Some(OTHER_RUNTIME), RUNTIME_VERB);
         cluster
     }
 
@@ -508,6 +528,209 @@ async fn an_authorization_outage_is_503() {
     for row in rows() {
         assert_eq!(
             status(&s, &row, Some(row.allowed)).await,
+            503,
+            "{} {} during an apiserver outage",
+            row.method,
+            row.path
+        );
+    }
+}
+
+/// What a row's status must be for the identity that the row is about.
+#[derive(Clone, Copy)]
+enum Success {
+    /// Status in `200..300`.
+    TwoXx,
+    /// The handler ran: the status is none of 401, 403 and 503.
+    Reached,
+}
+
+/// One row of the route matrix: any route of `router_with_admission`.
+struct RouteRow {
+    method: &'static str,
+    path: &'static str,
+    body: Option<Value>,
+    success: Success,
+}
+
+fn route_row(
+    method: &'static str,
+    path: &'static str,
+    body: Option<Value>,
+    success: Success,
+) -> RouteRow {
+    RouteRow {
+        method,
+        path,
+        body,
+        success,
+    }
+}
+
+/// Every route of `router_with_admission`, in order: `users` is created first
+/// and dropped last, so each row runs against the state the rows before it left.
+fn route_rows() -> Vec<RouteRow> {
+    use Success::{Reached, TwoXx};
+    let schema = json!({ "fields": { "email": { "type": "keyword" } } });
+    let index = json!({ "items": [{ "external_id": "u1", "field": "email", "value": "a@x.com" }] });
+    let search =
+        json!({ "query": { "term": { "field": "email", "value": "a@x.com" } }, "limit": 5 });
+    let empty = || Some(json!({}));
+    vec![
+        route_row("PUT", "/collections/users", Some(schema), TwoXx),
+        route_row("GET", "/collections", None, TwoXx),
+        route_row("POST", "/collections/users/index", Some(index), Reached),
+        route_row("POST", "/collections/users/docs:merge", empty(), Reached),
+        route_row("PUT", "/collections/users/docs:replace", empty(), Reached),
+        route_row("PUT", "/collections/users/docs/u1", empty(), Reached),
+        route_row("DELETE", "/collections/users/docs/u1", None, Reached),
+        route_row("POST", "/collections/users/docs:truncate", empty(), Reached),
+        route_row("POST", "/collections/users/docs:unindex", empty(), Reached),
+        route_row("DELETE", "/collections/users/index/u1", None, Reached),
+        route_row("POST", "/collections/users/search", Some(search), Reached),
+        route_row("POST", "/collections/users/search:all", empty(), Reached),
+        route_row("POST", "/collections:search", empty(), Reached),
+        route_row("POST", "/collections/users/duplicates", empty(), Reached),
+        route_row("GET", "/collections/users/stats", None, Reached),
+        route_row("DELETE", "/collections/users/fields/email", None, Reached),
+        route_row(
+            "POST",
+            "/collections/users/reindex/stream",
+            empty(),
+            Reached,
+        ),
+        route_row("GET", "/admin/backup", None, Reached),
+        route_row("POST", "/admin/backup/local", empty(), Reached),
+        route_row("POST", "/admin/backup:scoped", empty(), Reached),
+        route_row("POST", "/admin/restore", empty(), Reached),
+        route_row("POST", "/admin/reshard:apply", empty(), Reached),
+        route_row("POST", "/admin/reshard:prune", empty(), Reached),
+        route_row("POST", "/admin/reshard:evict", empty(), Reached),
+        route_row("POST", "/admin/reshard:fence", empty(), Reached),
+        route_row("POST", "/admin/checkpoint", empty(), Reached),
+        route_row("POST", "/admin/restart:seal-hnsw-cache", empty(), Reached),
+        route_row("GET", "/debug/cluster", None, TwoXx),
+        route_row("GET", "/openapi.json", None, TwoXx),
+        route_row("GET", "/docs", None, Reached),
+        route_row("DELETE", "/collections/users", None, Reached),
+    ]
+}
+
+async fn route_status(s: &TestServer, row: &RouteRow, token: Option<&str>) -> u16 {
+    let mut r = match row.method {
+        "GET" => s.get(row.path),
+        "PUT" => s.put(row.path),
+        "POST" => s.post(row.path),
+        "DELETE" => s.delete(row.path),
+        other => panic!("unhandled method {other}"),
+    };
+    if let Some(b) = &row.body {
+        r = r.json(b);
+    }
+    if let Some(t) = token {
+        r = r.add_header("authorization", format!("Bearer {t}"));
+    }
+    r.await.status_code().as_u16()
+}
+
+/// The 401 column over every route: no credential, an unknown token, and a
+/// Google user that the apiserver authenticated but Lumen does not accept.
+#[tokio::test]
+async fn every_route_is_401_without_an_accepted_identity() {
+    let cluster = Arc::new(Cluster::new());
+    let s = delegated_server(cluster.clone());
+
+    for row in route_rows() {
+        assert_eq!(
+            route_status(&s, &row, None).await,
+            401,
+            "{} {} with no credential",
+            row.method,
+            row.path
+        );
+        assert_eq!(
+            route_status(&s, &row, Some("t-unknown")).await,
+            401,
+            "{} {} with a token the apiserver does not know",
+            row.method,
+            row.path
+        );
+        assert_eq!(
+            route_status(&s, &row, Some("t-google")).await,
+            401,
+            "{} {} with a Google user",
+            row.method,
+            row.path
+        );
+    }
+    assert!(
+        cluster.asked().is_empty(),
+        "a rejected identity must never reach SubjectAccessReview: {:?}",
+        cluster.asked()
+    );
+}
+
+/// The 403 column over every route: a ServiceAccount with no runtime grant, one
+/// with a grant for a different runtime name, and one with only the legacy
+/// verb grants.
+#[tokio::test]
+async fn every_route_is_403_without_the_runtime_grant() {
+    let s = delegated_server(Arc::new(Cluster::new()));
+
+    for row in route_rows() {
+        for token in ["t-stranger", "t-other", "t-legacy"] {
+            assert_eq!(
+                route_status(&s, &row, Some(token)).await,
+                403,
+                "{} {} must deny {token} without the runtime grant",
+                row.method,
+                row.path
+            );
+        }
+    }
+}
+
+/// The 2xx column over every route: the caller with the runtime grant and the
+/// verb grants meets each row's success. This is the positive side of the 403
+/// test above.
+#[tokio::test]
+async fn t_user_meets_the_success_of_every_route() {
+    let rows = route_rows();
+    for path in ["/debug/cluster", "/openapi.json", "/docs"] {
+        assert!(
+            rows.iter().any(|r| r.path == path),
+            "{path} must be a row of the matrix"
+        );
+    }
+
+    let s = delegated_server(Arc::new(Cluster::new()));
+    for row in rows {
+        let code = route_status(&s, &row, Some("t-user")).await;
+        let ok = match row.success {
+            Success::TwoXx => (200..300).contains(&code),
+            Success::Reached => !matches!(code, 401 | 403 | 503),
+        };
+        let expected = match row.success {
+            Success::TwoXx => "2xx",
+            Success::Reached => "reached (not 401, 403 or 503)",
+        };
+        assert!(
+            ok,
+            "{} {} for t-user: expected {expected}, got {code}",
+            row.method, row.path
+        );
+    }
+}
+
+/// The 503 column over every route: an apiserver that cannot answer is 503 for
+/// the caller that would otherwise succeed.
+#[tokio::test]
+async fn every_route_is_503_when_the_apiserver_cannot_answer() {
+    let s = delegated_server(Arc::new(Cluster::new().unreachable_authorizer()));
+
+    for row in route_rows() {
+        assert_eq!(
+            route_status(&s, &row, Some("t-user")).await,
             503,
             "{} {} during an apiserver outage",
             row.method,
