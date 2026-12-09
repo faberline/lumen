@@ -41,6 +41,19 @@ fn match_all_query() -> QueryNode {
     QueryNode::Not(Box::new(QueryNode::Ids(IdsQuery { values: Vec::new() })))
 }
 
+/// True when a `scoring` node holds a vector or fusion leaf (kNN, RRF, Hamming).
+/// These stay refused inside `scoring` until #314.
+fn uses_vector_scoring(node: &QueryNode) -> bool {
+    match node {
+        QueryNode::Knn(_) | QueryNode::Rrf(_) | QueryNode::Hamming(_) => true,
+        QueryNode::And(children) | QueryNode::Or(children) => {
+            children.iter().any(uses_vector_scoring)
+        }
+        QueryNode::Not(inner) => uses_vector_scoring(inner),
+        _ => false,
+    }
+}
+
 /// The top-level query kind, for slow state-hold logs.
 fn query_kind(query: &QueryNode) -> &'static str {
     match query {
@@ -54,10 +67,25 @@ fn query_kind(query: &QueryNode) -> &'static str {
 
 impl Engine {
     pub fn search(&self, collection_id: &str, mut req: SearchRequest) -> Result<SearchResponse> {
-        // faberline/lumen#495: `scoring` is refused until #313 lands, and
-        // `query` with `filter` is refused until then too.
-        if req.scoring.is_some() || (req.query.is_some() && req.filter.is_some()) {
-            bail!("scoring and filter together with query are not supported yet");
+        // `scoring` and `filter` are refused with `query` (faberline/lumen#495).
+        if req.query.is_some() && (req.scoring.is_some() || req.filter.is_some()) {
+            bail!("scoring and filter cannot be combined with query");
+        }
+        // `scoring` alone is the query, and its scores are kept (#313). With
+        // `filter` it is the intersection, and the scores are those of `scoring`.
+        if let Some(scoring) = req.scoring.take() {
+            if uses_vector_scoring(&scoring) {
+                bail!("knn, rrf and hamming are not supported inside scoring yet");
+            }
+            return match req.filter.take() {
+                None => {
+                    req.query = Some(scoring);
+                    self.search_with_query(collection_id, req)
+                }
+                Some(filter) => {
+                    self.search_scoring_and_filter(collection_id, req, &scoring, &filter)
+                }
+            };
         }
         // A filter alone is the whole query, and no `query`, `scoring` and
         // `filter` means match-all. Both run the same path as the same node
@@ -71,6 +99,86 @@ impl Engine {
             return Ok(response);
         }
         self.search_with_query(collection_id, req)
+    }
+
+    /// `scoring` with `filter` (#313): the documents of `scoring` that `filter`
+    /// also matches. Their scores are those of `scoring` alone, because the
+    /// filter only removes documents and never adds score.
+    fn search_scoring_and_filter(
+        &self,
+        collection_id: &str,
+        req: SearchRequest,
+        scoring: &QueryNode,
+        filter: &QueryNode,
+    ) -> Result<SearchResponse> {
+        validate_query(scoring)?;
+        validate_query(filter)?;
+        if req.sort.as_deref().is_some_and(|s| !s.is_empty()) {
+            return Err(StorageError::UnsupportedSort(
+                "sort cannot be combined with scoring and filter".into(),
+            )
+            .into());
+        }
+        if req.collapse.is_some() {
+            bail!("collapse cannot be combined with scoring and filter");
+        }
+        if req.cursor.is_some() {
+            return Err(StorageError::InvalidPagination(
+                "cursor cannot be combined with scoring and filter; use offset".into(),
+            )
+            .into());
+        }
+        let start = Instant::now();
+        let state = self.state.read().map_err(|_| anyhow!("state poisoned"))?;
+        let coll = state
+            .collections
+            .get(collection_id)
+            .ok_or_else(|| StorageError::CollectionNotFound(collection_id.to_string()))?;
+        coll.check_live(collection_id)?;
+        let universe: BTreeSet<u32> =
+            if query_needs_universe(scoring) || query_needs_universe(filter) {
+                coll.eid_fields.keys().copied().collect()
+            } else {
+                BTreeSet::new()
+            };
+        let scored = eval_query(coll, collection_id, scoring, &universe, &state)?;
+        let allowed = eval_query(coll, collection_id, filter, &universe, &state)?;
+        let interner = &coll.interner;
+        let mut ranked: Vec<(u32, f32)> = scored
+            .into_iter()
+            .filter(|(id, _)| allowed.contains_key(id))
+            .collect();
+        let total = ranked.len() as u64;
+        // Score desc, then external_id asc, as in the score-ranked path.
+        ranked.sort_by(|a, b| {
+            b.1.partial_cmp(&a.1)
+                .unwrap_or(CmpOrdering::Equal)
+                .then_with(|| interner.resolve(a.0).cmp(interner.resolve(b.0)))
+        });
+        let offset = usize::try_from(req.offset).map_err(|_| {
+            StorageError::InvalidPagination("offset does not fit this server platform".into())
+        })?;
+        let limit = req.limit as usize;
+        let hits: Vec<SearchHit> = ranked
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(|(id, score)| SearchHit {
+                external_id: interner.resolve(id).to_string(),
+                score: Some(score),
+            })
+            .collect();
+        let el = start.elapsed();
+        self.metrics.observe_search(el);
+        let total_hits = TotalHits::from_count(total, req.track_total, true);
+        Ok(SearchResponse {
+            hits,
+            total,
+            cursor: None,
+            took_ms: el.as_millis() as u64,
+            took_us: el.as_micros() as u64,
+            total_hits,
+        })
     }
 
     fn search_with_query(&self, collection_id: &str, req: SearchRequest) -> Result<SearchResponse> {

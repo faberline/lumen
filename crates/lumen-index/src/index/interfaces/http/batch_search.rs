@@ -88,8 +88,8 @@ pub(super) async fn batch_search_core(
                 if let Err(e) = auth.ensure(&item.collection, Role::Read).await {
                     return batch_search_auth_error(e);
                 }
-                // `scoring` and `filter` are refused per item, as on the
-                // single-collection route; the engine does not run them yet.
+                // `scoring` and `filter` are refused per item only with `query`,
+                // as on the single-collection route; the engine runs them (#313).
                 if let Some((code, message)) = scoring_filter_refusal(
                     item.request.query.is_some(),
                     item.request.scoring.is_some(),
