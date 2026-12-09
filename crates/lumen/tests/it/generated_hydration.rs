@@ -338,6 +338,7 @@ fn response(hits: Vec<SearchHit>, cursor: Option<String>, total: i64) -> SearchR
         hits,
         took_ms: 0,
         took_us: None,
+        total_hits: None,
         total,
     }
 }

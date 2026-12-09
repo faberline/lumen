@@ -182,6 +182,7 @@ pub(super) fn decode_fast_response(frame: &[u8]) -> Result<SearchResponse> {
         );
     }
     Ok(SearchResponse {
+        total_hits: None,
         hits,
         total,
         cursor: None,
@@ -267,6 +268,7 @@ mod tests {
     #[test]
     fn fast_response_roundtrips_some_and_none_scores() {
         let resp = SearchResponse {
+            total_hits: None,
             hits: vec![
                 SearchHit {
                     external_id: "a".into(),

@@ -91,6 +91,7 @@ impl Engine {
         let took_ms = el.as_millis() as u64;
         self.metrics.observe_search(el);
         Ok(SearchResponse {
+            total_hits: None,
             hits,
             total,
             cursor,
