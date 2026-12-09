@@ -132,6 +132,7 @@ impl FieldIndex {
                 // forward-column rebuild loop is gone; the forward dict-id column
                 // stays demand-paged on the mmap for per-doc predicate reads.
                 Ok(FieldIndex::Keyword(KeywordIndex {
+                    declared_date: false, // date persistence is #461
                     terms: BTreeMap::new(),
                     dup_values: BTreeSet::new(),
                     dense_forward: Vec::new(),

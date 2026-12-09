@@ -12,6 +12,8 @@ use crate::storage::infrastructure::composed_segment::ComposedSegmentReader;
 
 #[derive(Debug, Default)]
 pub(in crate::index) struct KeywordIndex {
+    /// True when the field was declared `date`: a write must pass `parse_date` (#459).
+    pub(in crate::index) declared_date: bool,
     /// term → docs (RoaringBitmap so AND/OR is compressed-SIMD, not random
     /// per-doc forward lookups — the difference at 1M-doc filter intersection).
     pub(in crate::index) terms: BTreeMap<String, RoaringBitmap>,
