@@ -4,6 +4,7 @@ use crate::ingest::domain::wal_record::{
     WalRecord, WAL_CONTROL_FORMAT_VERSION, WAL_FORMAT_VERSION,
 };
 use crate::ingest::infrastructure::wal::encode::{put_str, put_u32};
+use crate::ingest::infrastructure::wal::fast_index_scanner::{FastIndexScanner, FastIndexValue};
 use crate::ingest::infrastructure::wal::tests::create_entry;
 use crate::ingest::infrastructure::wal::{
     WAL_FAST_INDEX, WAL_FAST_INDEX_VERSIONED, WAL_FAST_MAGIC, WAL_FAST_TRUNCATE_DOCS,
@@ -503,7 +504,7 @@ fn record_without_int64_keeps_its_bytes() {
 }
 
 #[test]
-fn wal_encode_of_a_boolean_returns_the_explicit_error() {
+fn wal_encode_of_a_boolean_succeeds() {
     let rec = WalRecord::new(RaftLogEntry::Index {
         collection_id: "docs".into(),
         req: IndexRequest {
@@ -516,9 +517,183 @@ fn wal_encode_of_a_boolean_returns_the_explicit_error() {
             }],
         },
     });
-    let err = rec.encode().expect_err("boolean has no WAL tag yet");
-    assert!(
-        err.to_string().contains("boolean"),
-        "unexpected error: {err}"
-    );
+    let bytes = rec.encode().expect("boolean has a WAL tag");
+    assert_eq!(bytes.last(), Some(&1u8), "a true payload is the byte 1");
+}
+
+fn bool_index_record(version: Option<u64>) -> WalRecord {
+    WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: IndexRequest {
+            request_id: None,
+            items: vec![
+                IndexItem {
+                    external_id: "a".into(),
+                    field: "flag".into(),
+                    value: FieldValue::Bool(true),
+                    version,
+                },
+                IndexItem {
+                    external_id: "b".into(),
+                    field: "flag".into(),
+                    value: FieldValue::Bool(false),
+                    version,
+                },
+            ],
+        },
+    })
+}
+
+#[test]
+fn bool_value_round_trips_through_the_wal() {
+    for version in [None, Some(7)] {
+        let bytes = bool_index_record(version)
+            .encode()
+            .expect("boolean encodes");
+
+        // Owned decode.
+        let back = WalRecord::decode(&bytes).expect("boolean record decodes");
+        let RaftLogEntry::Index { req, .. } = back.entry else {
+            panic!("expected index record");
+        };
+        assert!(matches!(req.items[0].value, FieldValue::Bool(true)));
+        assert!(matches!(req.items[1].value, FieldValue::Bool(false)));
+
+        // Fast scanner.
+        let scanner = FastIndexScanner::parse(&bytes).expect("fast scanner reads booleans");
+        let mut items = scanner.items();
+        let first = items.next().expect("first item");
+        let second = items.next().expect("second item");
+        assert!(matches!(first.value, FastIndexValue::Bool(true)));
+        assert!(matches!(second.value, FastIndexValue::Bool(false)));
+    }
+}
+
+/// The boolean tag is 6 and its payload is one byte: 0 for false, 1 for true.
+#[test]
+fn bool_value_has_the_exact_bytes() {
+    for (value, byte) in [(true, 1u8), (false, 0u8)] {
+        let rec = WalRecord::new(RaftLogEntry::Index {
+            collection_id: "docs".into(),
+            req: IndexRequest {
+                request_id: None,
+                items: vec![IndexItem {
+                    external_id: "d1".into(),
+                    field: "f".into(),
+                    value: FieldValue::Bool(value),
+                    version: None,
+                }],
+            },
+        });
+        let mut expected = Vec::new();
+        expected.extend_from_slice(WAL_FAST_MAGIC);
+        expected.push(WAL_FORMAT_VERSION);
+        expected.push(WAL_FAST_INDEX);
+        put_str(&mut expected, "docs").unwrap();
+        expected.push(0u8);
+        put_u32(&mut expected, 1).unwrap();
+        put_str(&mut expected, "d1").unwrap();
+        put_str(&mut expected, "f").unwrap();
+        expected.push(6u8); // WAL_VALUE_BOOL
+        expected.push(byte);
+        assert_eq!(rec.encode().unwrap(), expected);
+    }
+}
+
+#[test]
+fn bool_among_other_values_leaves_their_tags_unchanged() {
+    let rec = WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: IndexRequest {
+            request_id: None,
+            items: vec![
+                IndexItem {
+                    external_id: "d1".into(),
+                    field: "s".into(),
+                    value: FieldValue::String("s".into()),
+                    version: None,
+                },
+                IndexItem {
+                    external_id: "d1".into(),
+                    field: "b".into(),
+                    value: FieldValue::Bool(true),
+                    version: None,
+                },
+                IndexItem {
+                    external_id: "d1".into(),
+                    field: "n".into(),
+                    value: FieldValue::Number(2.5),
+                    version: None,
+                },
+                IndexItem {
+                    external_id: "d1".into(),
+                    field: "i".into(),
+                    value: FieldValue::Int64(i64::MAX),
+                    version: None,
+                },
+                IndexItem {
+                    external_id: "d1".into(),
+                    field: "v".into(),
+                    value: FieldValue::Vector(vec![0.25, 0.5]),
+                    version: None,
+                },
+                IndexItem {
+                    external_id: "d1".into(),
+                    field: "l".into(),
+                    value: FieldValue::StringList(vec!["x".into()]),
+                    version: None,
+                },
+            ],
+        },
+    });
+    let bytes = rec.encode().expect("mixed record encodes");
+
+    let back = WalRecord::decode(&bytes).expect("mixed record decodes");
+    let RaftLogEntry::Index { req, .. } = back.entry else {
+        panic!("expected index record");
+    };
+    assert!(matches!(&req.items[0].value, FieldValue::String(s) if s == "s"));
+    assert!(matches!(req.items[1].value, FieldValue::Bool(true)));
+    assert!(matches!(req.items[2].value, FieldValue::Number(n) if n == 2.5));
+    assert!(matches!(req.items[3].value, FieldValue::Int64(n) if n == i64::MAX));
+    assert!(matches!(&req.items[4].value, FieldValue::Vector(v) if v == &[0.25, 0.5]));
+    assert!(matches!(&req.items[5].value, FieldValue::StringList(v) if v.len() == 1));
+
+    let scanner = FastIndexScanner::parse(&bytes).expect("scanner reads mixed record");
+    let values: Vec<FastIndexValue> = scanner.items().map(|item| item.value).collect();
+    assert!(matches!(values[0], FastIndexValue::String("s")));
+    assert!(matches!(values[1], FastIndexValue::Bool(true)));
+    assert!(matches!(values[2], FastIndexValue::Number(n) if n == 2.5));
+    assert!(matches!(values[3], FastIndexValue::Int64(n) if n == i64::MAX));
+    assert!(matches!(values[4], FastIndexValue::Vector { len: 2, .. }));
+    assert!(matches!(values[5], FastIndexValue::StringList(ref l) if l.len() == 1));
+}
+
+/// Negative control: a boolean payload byte other than 0 or 1 is refused.
+#[test]
+fn bool_value_byte_of_two_is_refused() {
+    let rec = WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: IndexRequest {
+            request_id: None,
+            items: vec![IndexItem {
+                external_id: "d1".into(),
+                field: "f".into(),
+                value: FieldValue::Bool(true),
+                version: None,
+            }],
+        },
+    });
+    let mut bytes = rec.encode().expect("boolean encodes");
+    // The record ends with the boolean tag and its payload byte.
+    let len = bytes.len();
+    assert_eq!(bytes[len - 2], 6, "boolean tag before the payload");
+    bytes[len - 1] = 2;
+
+    let err = WalRecord::decode(&bytes).expect_err("a payload byte of 2 is refused");
+    assert!(err.to_string().contains('2'), "error names the byte: {err}");
+    let err = FastIndexScanner::parse(&bytes)
+        .err()
+        .expect("fast scanner refuses a payload byte of 2");
+    assert!(err.to_string().contains('2'), "error names the byte: {err}");
 }

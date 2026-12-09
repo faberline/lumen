@@ -169,6 +169,7 @@ fn parse_value(cursor: &mut Cursor<'_>) -> Result<DescriptorValue> {
     let head = cursor.peek_tagged()?;
     match head.major {
         0 | 1 => cursor.integer_value(),
+        7 if head.ai == 20 || head.ai == 21 => Ok(DescriptorValue::Bool(cursor.boolean()?)),
         7 => Ok(DescriptorValue::Number(cursor.number()?)),
         3 => Ok(DescriptorValue::String(cursor.text()?)),
         4 => {

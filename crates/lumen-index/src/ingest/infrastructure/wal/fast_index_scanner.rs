@@ -236,6 +236,7 @@ pub(crate) enum FastIndexValue<'a> {
     String(&'a str),
     Number(f64),
     Int64(i64),
+    Bool(bool),
     Vector {
         values: &'a [u8],
         len: usize,
@@ -259,9 +260,10 @@ impl<'a> FastIndexValue<'a> {
                 *len == 0
             }
             FastIndexValue::StringList(list) => list.len() == 0,
-            FastIndexValue::String(_) | FastIndexValue::Number(_) | FastIndexValue::Int64(_) => {
-                false
-            }
+            FastIndexValue::String(_)
+            | FastIndexValue::Number(_)
+            | FastIndexValue::Int64(_)
+            | FastIndexValue::Bool(_) => false,
         }
     }
 
@@ -273,7 +275,8 @@ impl<'a> FastIndexValue<'a> {
             FastIndexValue::String(_)
             | FastIndexValue::Vector { .. }
             | FastIndexValue::NumberList { .. }
-            | FastIndexValue::StringList(_) => None,
+            | FastIndexValue::StringList(_)
+            | FastIndexValue::Bool(_) => None,
         }
     }
 }

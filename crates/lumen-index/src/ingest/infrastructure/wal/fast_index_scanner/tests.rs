@@ -232,3 +232,26 @@ fn as_number_reads_int64_as_f64() {
     );
     assert_eq!(FastIndexValue::String("x").as_number(), None);
 }
+
+#[test]
+fn bool_item_is_not_missing_and_has_no_number() {
+    let bytes = WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: IndexRequest {
+            request_id: None,
+            items: vec![IndexItem {
+                external_id: "d1".into(),
+                field: "f".into(),
+                value: FieldValue::Bool(false),
+                version: None,
+            }],
+        },
+    })
+    .encode()
+    .unwrap();
+    let scanner = FastIndexScanner::parse(&bytes).unwrap();
+    let item = scanner.items().next().unwrap();
+    assert!(matches!(item.value, FastIndexValue::Bool(false)));
+    assert!(!item.value.is_missing());
+    assert!(item.value.as_number().is_none());
+}

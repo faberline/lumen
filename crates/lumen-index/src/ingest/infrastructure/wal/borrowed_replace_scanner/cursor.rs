@@ -13,7 +13,7 @@ const MAX_SAFE_F64_INTEGER: u128 = 1 << 53;
 #[derive(Clone, Copy)]
 pub(super) struct Head {
     pub(super) major: u8,
-    ai: u8,
+    pub(super) ai: u8,
     argument: Option<u64>,
 }
 
@@ -147,6 +147,16 @@ impl<'a> Cursor<'a> {
             _ => bail!("expected CBOR number"),
         }
     }
+    /// A CBOR boolean (major 7, simple value 20 for false or 21 for true).
+    pub(super) fn boolean(&mut self) -> Result<bool> {
+        let head = self.tagged()?;
+        match (head.major, head.ai) {
+            (7, 20) => Ok(false),
+            (7, 21) => Ok(true),
+            _ => bail!("expected CBOR boolean"),
+        }
+    }
+
     /// A CBOR integer (major 0 or 1) as a field value, with the rule of
     /// `decode_integer`: magnitude above 2^53 and fits `i64` is `Int64`, any
     /// other integer is `Number` exactly as [`Cursor::number`] reads it.
