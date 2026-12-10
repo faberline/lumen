@@ -265,6 +265,11 @@ pub enum FieldIndexSnapshot {
         forward: HashMap<String, u64>,
         bytes: u64,
     },
+    Int64 {
+        /// external_id → exact i64. Never stored as f64.
+        forward: HashMap<String, i64>,
+        bytes: u64,
+    },
 }
 
 impl FieldIndexSnapshot {
@@ -280,7 +285,8 @@ impl FieldIndexSnapshot {
             FieldIndexSnapshot::Keyword { .. }
             | FieldIndexSnapshot::Number { .. }
             | FieldIndexSnapshot::Set { .. }
-            | FieldIndexSnapshot::Hash { .. } => FieldAudit::PerId,
+            | FieldIndexSnapshot::Hash { .. }
+            | FieldIndexSnapshot::Int64 { .. } => FieldAudit::PerId,
             FieldIndexSnapshot::Vector { vectors, .. } => {
                 FieldAudit::WholeIndex(!vectors.is_empty())
             }
@@ -302,6 +308,7 @@ impl FieldIndexSnapshot {
             FieldIndexSnapshot::Number { forward, .. } => forward.contains_key(eid),
             FieldIndexSnapshot::Set { forward, .. } => forward.contains_key(eid),
             FieldIndexSnapshot::Hash { forward, .. } => forward.contains_key(eid),
+            FieldIndexSnapshot::Int64 { forward, .. } => forward.contains_key(eid),
             FieldIndexSnapshot::Text { .. } | FieldIndexSnapshot::Vector { .. } => true,
         }
     }

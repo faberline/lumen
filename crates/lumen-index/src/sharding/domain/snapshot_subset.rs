@@ -192,5 +192,13 @@ fn field_index_subset(index: &FieldIndexSnapshot, wanted: &BTreeSet<String>) -> 
                 .collect(),
             bytes: *bytes,
         },
+        FieldIndexSnapshot::Int64 { forward, bytes } => FieldIndexSnapshot::Int64 {
+            forward: forward
+                .iter()
+                .filter(|(external_id, _)| wanted.contains(*external_id))
+                .map(|(external_id, value)| (external_id.clone(), *value))
+                .collect(),
+            bytes: *bytes,
+        },
     }
 }

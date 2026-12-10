@@ -153,6 +153,16 @@ fn merge_field_index_delta(base: &mut FieldIndexSnapshot, delta: FieldIndexSnaps
             forward.extend(delta_forward);
             *bytes = bytes.saturating_add(delta_bytes);
         }
+        (
+            FieldIndexSnapshot::Int64 { forward, bytes },
+            FieldIndexSnapshot::Int64 {
+                forward: delta_forward,
+                bytes: delta_bytes,
+            },
+        ) => {
+            forward.extend(delta_forward);
+            *bytes = bytes.saturating_add(delta_bytes);
+        }
         _ => bail!("cannot merge snapshots with different field index types"),
     }
     Ok(())

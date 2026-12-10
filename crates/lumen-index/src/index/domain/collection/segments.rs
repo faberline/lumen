@@ -387,8 +387,13 @@ fn record_field_coverage(
         FieldIndex::Vector { .. } => {}
         // A boolean field is not in the segment coverage yet (#431).
         FieldIndex::Boolean(_) => {}
-        // An int64 field is not in the segment coverage yet (#407).
-        FieldIndex::Int64(_) => {}
+        // An int64 field has no segment: its in-RAM forward map holds every
+        // value, sealed or reopened, so each doc with a value is covered.
+        FieldIndex::Int64(i) => {
+            for id in i.forward.keys().copied() {
+                eid_fields.entry(id).or_default().insert(name.to_string());
+            }
+        }
         // A decimal field is not in the segment coverage yet (#436).
         FieldIndex::Decimal { .. } => {}
     }

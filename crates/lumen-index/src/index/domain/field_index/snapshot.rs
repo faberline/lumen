@@ -11,6 +11,7 @@ use roaring::RoaringBitmap;
 use crate::index::domain::fast_hash::{FastHashMap, FastHashSet};
 use crate::index::domain::field_index::FieldIndex;
 use crate::index::domain::hash_index::HashIndex;
+use crate::index::domain::int64_index::Int64Index;
 use crate::index::domain::interner::Interner;
 use crate::index::domain::keyword_index::{dup_values_of, KeywordIndex};
 use crate::index::domain::number_index::NumberIndex;
@@ -163,9 +164,13 @@ impl FieldIndex {
             FieldIndex::Boolean(_) => {
                 anyhow::bail!("boolean field persistence is not supported yet (#431)")
             }
-            FieldIndex::Int64(_) => {
-                anyhow::bail!("int64 field persistence is not supported yet (#407)")
-            }
+            FieldIndex::Int64(i) => FieldIndexSnapshot::Int64 {
+                forward: field_ids
+                    .iter()
+                    .filter_map(|&id| i.value_at(id).map(|value| (eid(id), value)))
+                    .collect(),
+                bytes: i.bytes,
+            },
             FieldIndex::Decimal { .. } => {
                 anyhow::bail!("decimal field persistence is not indexed yet (next child of #436)")
             }
@@ -336,6 +341,16 @@ impl FieldIndex {
                     // A rehydrated snapshot has no sealed segment yet.
                     segment: None,
                 })
+            }
+            FieldIndexSnapshot::Int64 { forward, bytes } => {
+                let mut idx = Int64Index::default();
+                for (eid, value) in forward {
+                    let id = interner.intern(&eid);
+                    idx.insert(id, value);
+                }
+                // Keep the saved size, as the Number arm keeps its saved `bytes`.
+                idx.bytes = bytes;
+                FieldIndex::Int64(idx)
             }
         })
     }
