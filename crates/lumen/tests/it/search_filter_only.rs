@@ -3,7 +3,8 @@
 //! A `/search` body with `filter` and without `query` and `scoring` returns
 //! the matching documents with a null score, in the same order and with the
 //! same `total` as the same node sent as `query`. A body with `query` together
-//! with `filter`, or with any `scoring`, is refused with HTTP 400.
+//! with `filter` or `scoring` is refused with HTTP 400. `scoring` without
+//! `query` is served with scores since #313 (see `search_scoring_filter_intersection`).
 
 use axum::http::StatusCode;
 use axum_test::TestServer;
@@ -205,20 +206,19 @@ async fn query_plus_filter_is_400() {
 }
 
 #[tokio::test]
-async fn scoring_is_400() {
+async fn scoring_with_query_is_400() {
     let s = server();
     create_collection(&s).await;
     let term = json!({ "term": { "field": "kw", "value": "rust" } });
     // (body, expected typed error kind of the HTTP validator of #322)
     let cases = [
-        (json!({ "scoring": term }), "scoring_filter_not_supported"),
         (
             json!({ "query": term, "scoring": term }),
             "scoring_filter_with_query",
         ),
         (
-            json!({ "scoring": term, "filter": term }),
-            "scoring_filter_not_supported",
+            json!({ "query": term, "filter": term }),
+            "scoring_filter_with_query",
         ),
     ];
     for (body, kind) in cases {

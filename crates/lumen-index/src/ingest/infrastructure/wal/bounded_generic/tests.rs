@@ -198,12 +198,9 @@ fn generic_cbor_and_legacy_json_preserve_every_entry_shape_and_defaults() {
 
 #[test]
 fn generic_field_value_rejects_mixed_and_non_value_shapes_like_untagged_field_value() {
-    // A JSON boolean is a value now (`FieldValue::Bool`), so it is not here.
-    for json in [
-        br#"[1,"two"]"#.as_slice(),
-        br#"null"#.as_slice(),
-        br#"{}"#.as_slice(),
-    ] {
+    // A JSON boolean is a value now (`FieldValue::Bool`), and so is `null`
+    // (`FieldValue::Null`), so neither is here.
+    for json in [br#"[1,"two"]"#.as_slice(), br#"{}"#.as_slice()] {
         assert!(
             serde_json::from_slice::<WireFieldValue>(json).is_err(),
             "{json:?}"
@@ -215,6 +212,8 @@ fn generic_field_value_rejects_mixed_and_non_value_shapes_like_untagged_field_va
     }
     let empty: WireFieldValue = serde_json::from_slice(br#"[]"#).unwrap();
     assert!(matches!(empty.0, FieldValue::Vector(values) if values.is_empty()));
+    let null: WireFieldValue = serde_json::from_slice(br#"null"#).unwrap();
+    assert!(matches!(null.0, FieldValue::Null));
 }
 
 #[test]

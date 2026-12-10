@@ -25,3 +25,4 @@ mod pagination;
 mod queries;
 mod range;
 mod scoring;
+mod scoring_filter;
