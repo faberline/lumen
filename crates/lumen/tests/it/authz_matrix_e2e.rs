@@ -47,20 +47,21 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use axum_test::TestServer;
 use serde_json::{json, Value};
 
-use lumen::api::{router, AppState};
+use lumen::api::{router, AppState, ANONYMOUS_ROUTES};
 use lumen::auth::{
-    AuthConfig, LumenVerifier, ADMIN_RESOURCE, COLLECTIONS_RESOURCE, RUNTIMES_RESOURCE,
-    RUNTIME_VERB,
+    AuthConfig, LumenVerifier, ADMIN_RESOURCE, API_GROUP, AUDIENCE, COLLECTIONS_RESOURCE,
+    RUNTIMES_RESOURCE, RUNTIME_VERB,
 };
 use lumen::storage::Engine;
 use service_auth::k8s::{
-    AccessReviewOutcome, ResourceAttributes, ReviewBackend, ReviewError, ReviewedIdentity,
-    TokenReviewOutcome,
+    AccessReviewOutcome, CachePolicy, DelegatedAuthConfig, DelegatedAuthenticator,
+    ResourceAttributes, ReviewBackend, ReviewError, ReviewedIdentity, TokenReviewOutcome,
 };
 
 const NAMESPACE: &str = "serving";
@@ -151,6 +152,10 @@ impl Cluster {
 
     fn asked(&self) -> Vec<ResourceAttributes> {
         self.asked.lock().expect("asked").clone()
+    }
+
+    fn reset(&self) {
+        self.asked.lock().expect("asked").clear();
     }
 }
 
@@ -737,5 +742,167 @@ async fn every_route_is_503_when_the_apiserver_cannot_answer() {
             row.path
         );
     }
+}
+
+/// A delegated server with no review cache: every request asks the apiserver,
+/// so the test sees the reviews that one request needs. Pattern: `serving_fleet`
+/// in `control_plane_identity_e2e.rs`.
+fn uncached_server(cluster: Arc<Cluster>) -> TestServer {
+    let config = DelegatedAuthConfig::new(vec![AUDIENCE.to_string()])
+        .expect("audience")
+        .with_cache_policy(
+            CachePolicy::default()
+                .with_allow_ttl(Duration::ZERO)
+                .with_deny_ttl(Duration::ZERO)
+                .with_stale_window(Duration::ZERO),
+        );
+    let verifier = Arc::new(LumenVerifier::with_authenticator(
+        NAMESPACE,
+        Arc::new(DelegatedAuthenticator::new(cluster, config)),
+    ));
+    let state = AppState::new(
+        Arc::new(Engine::new()),
+        Arc::new(AuthConfig::required_in(NAMESPACE).with_runtime(RUNTIME)),
+    )
+    .with_verifier(verifier);
+    TestServer::new(router(state)).expect("server")
+}
+
+fn in_cluster_server(cluster: Arc<Cluster>) -> TestServer {
+    let backend: Arc<dyn ReviewBackend> = cluster;
+    let verifier = Arc::new(
+        LumenVerifier::delegated_in_cluster(NAMESPACE, backend).expect("in-cluster verifier"),
+    );
+    let state = AppState::new(
+        Arc::new(Engine::new()),
+        Arc::new(AuthConfig::in_cluster(NAMESPACE)),
+    )
+    .with_verifier(verifier);
+    TestServer::new(router(state)).expect("server")
+}
+
+/// Exactly one `lumenruntimes/use` review per request (the runtime gate); the
+/// handler adds its own verb review on the routes that have one (aw#890).
+#[tokio::test]
+async fn one_runtime_review_is_asked_per_request() {
+    let cluster = Arc::new(Cluster::new());
+    let s = uncached_server(cluster.clone());
+
+    let schema = json!({ "fields": { "email": { "type": "keyword" } } });
+    let setup = route_row("PUT", "/collections/users", Some(schema), Success::TwoXx);
+    assert!(
+        (200..300).contains(&route_status(&s, &setup, Some("t-user")).await),
+        "setup PUT /collections/users as t-user"
+    );
+
+    let search =
+        json!({ "query": { "term": { "field": "email", "value": "a@x.com" } }, "limit": 5 });
+    // (method, path, body, expected total reviews asked for one request)
+    let rows: Vec<(&'static str, &'static str, Option<Value>, usize)> = vec![
+        ("GET", "/collections", None, 2),
+        ("POST", "/collections/users/search", Some(search), 2),
+        ("GET", "/admin/backup", None, 2),
+        ("GET", "/debug/cluster", None, 1),
+        ("DELETE", "/collections/users", None, 2),
+    ];
+    for (method, path, body, expected_total) in rows {
+        let row = route_row(method, path, body, Success::Reached);
+        cluster.reset();
+        let _ = route_status(&s, &row, Some("t-user")).await;
+        let asked = cluster.asked();
+
+        let runtime: Vec<&ResourceAttributes> = asked
+            .iter()
+            .filter(|a| a.resource == RUNTIMES_RESOURCE)
+            .collect();
+        assert_eq!(
+            runtime.len(),
+            1,
+            "{method} {path}: runtime reviews asked, got {asked:?}"
+        );
+        let expected = ResourceAttributes::new(
+            API_GROUP,
+            NAMESPACE,
+            RUNTIMES_RESOURCE,
+            Some(RUNTIME.to_string()),
+            RUNTIME_VERB,
+        );
+        assert_eq!(
+            format!("{:?}", runtime[0]),
+            format!("{expected:?}"),
+            "{method} {path}: the runtime review's attributes"
+        );
+        assert_eq!(
+            asked.len(),
+            expected_total,
+            "{method} {path} asked: {asked:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_anonymous_routes_stay_open_and_are_exactly_the_four() {
+    assert_eq!(
+        ANONYMOUS_ROUTES,
+        &["/healthz", "/readyz", "/metrics", "/version"]
+    );
+    let cluster = Arc::new(Cluster::new());
+    let s = delegated_server(cluster.clone());
+    for path in ANONYMOUS_ROUTES {
+        let code = s.get(path).await.status_code().as_u16();
+        assert_eq!(code, 200, "GET {path} with no token");
+    }
+    assert!(
+        cluster.asked().is_empty(),
+        "anonymous routes must not ask a review: {:?}",
+        cluster.asked()
+    );
+}
+
+#[tokio::test]
+async fn off_mode_makes_no_review_and_never_401s() {
+    let s = TestServer::new(router(AppState::new(
+        Arc::new(Engine::new()),
+        Arc::new(AuthConfig::open()),
+    )))
+    .expect("server");
+    for path in ["/debug/cluster", "/openapi.json", "/collections"] {
+        let code = s.get(path).await.status_code().as_u16();
+        assert!(
+            (200..300).contains(&code),
+            "GET {path} in off mode with no token: {code}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn in_cluster_profile_keeps_the_old_per_collection_check() {
+    let cluster = Arc::new(Cluster::new());
+    let s = in_cluster_server(cluster.clone());
+
+    let schema = json!({ "fields": { "email": { "type": "keyword" } } });
+    let setup = route_row("PUT", "/collections/users", Some(schema), Success::TwoXx);
+    assert!(
+        (200..300).contains(&route_status(&s, &setup, Some("t-user")).await),
+        "setup PUT /collections/users as t-user"
+    );
+
+    cluster.reset();
+    let stats = route_row("GET", "/collections/users/stats", None, Success::TwoXx);
+    assert!(
+        (200..300).contains(&route_status(&s, &stats, Some("t-user")).await),
+        "GET /collections/users/stats as t-user"
+    );
+    let asked = cluster.asked();
+    assert!(
+        !asked.iter().any(|a| a.resource == RUNTIMES_RESOURCE),
+        "the in-cluster profile has no runtime gate: {asked:?}"
+    );
+    assert!(
+        asked.iter().any(|a| a.resource == COLLECTIONS_RESOURCE
+            && a.name == Some("users".to_string())
+            && a.verb == "get"),
+        "the per-collection get review must be asked: {asked:?}"
+    );
 }
 // CODEGEN-END
