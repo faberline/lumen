@@ -128,6 +128,7 @@ impl Engine {
                 // validation must still report the same type mismatch.
                 FastIndexValue::Number(value) => FieldValue::Number(value),
                 FastIndexValue::Int64(value) => FieldValue::Int64(value),
+                FastIndexValue::Bool(value) => FieldValue::Bool(value),
                 FastIndexValue::Vector { .. } => FieldValue::Vector(Vec::new()),
                 FastIndexValue::NumberList { .. } => FieldValue::NumberList(Vec::new()),
                 FastIndexValue::StringList(_) => FieldValue::StringList(Vec::new()),
