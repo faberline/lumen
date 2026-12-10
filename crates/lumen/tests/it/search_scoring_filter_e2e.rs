@@ -99,20 +99,6 @@ async fn filter_without_query_is_served_with_null_scores() {
     );
 }
 
-/// `scoring` alone is still refused: the engine does not run it yet (#313).
-#[tokio::test]
-async fn scoring_without_query_is_still_refused_as_not_supported() {
-    let server = server();
-    seed(&server).await;
-    let response = server
-        .post("/collections/ties/search")
-        .json(&json!({ "scoring": { "term": { "field": "group", "value": "same" } } }))
-        .await;
-    response.assert_status(StatusCode::BAD_REQUEST);
-    let body: Value = response.json();
-    assert_eq!(body["error"], "scoring_filter_not_supported");
-}
-
 /// Negative control: a request with only `query` is not refused.
 #[tokio::test]
 async fn query_only_request_behaves_as_before() {

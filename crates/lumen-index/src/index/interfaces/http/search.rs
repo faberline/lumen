@@ -85,9 +85,8 @@ pub(super) fn scoring_filter_refusal(
     if !has_scoring && !has_filter {
         return None;
     }
-    // faberline/lumen#495: a filter without a query and without scoring is
-    // the whole query, and the engine runs it.
-    if !query_present && !has_scoring {
+    // Without `query` the engine runs `scoring`, `filter`, or both (#313).
+    if !query_present {
         return None;
     }
     let clause = match (has_scoring, has_filter) {
@@ -95,19 +94,12 @@ pub(super) fn scoring_filter_refusal(
         (true, false) => "scoring",
         _ => "filter",
     };
-    if query_present {
-        Some((
-            "scoring_filter_with_query",
-            format!(
-                "{clause} cannot be combined with the legacy query: set either query, or scoring and filter"
-            ),
-        ))
-    } else {
-        Some((
-            "scoring_filter_not_supported",
-            format!("{clause} is not supported yet: the engine does not execute it"),
-        ))
-    }
+    Some((
+        "scoring_filter_with_query",
+        format!(
+            "{clause} cannot be combined with the legacy query: set either query, or scoring and filter"
+        ),
+    ))
 }
 
 /// Refuse a request that sets `scoring` or `filter` before any work starts.
