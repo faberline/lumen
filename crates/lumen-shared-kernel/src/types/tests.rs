@@ -437,7 +437,10 @@ fn bool_json_decodes_to_field_value_bool() {
         serde_json::from_str::<FieldValue>("0"),
         Ok(FieldValue::Number(_))
     ));
-    assert!(serde_json::from_str::<FieldValue>("null").is_err());
+    assert!(matches!(
+        serde_json::from_str::<FieldValue>("null"),
+        Ok(FieldValue::Null)
+    ));
     // A bool inside an array stays refused.
     assert!(serde_json::from_str::<FieldValue>("[true]").is_err());
 }

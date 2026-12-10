@@ -382,8 +382,12 @@ mod boolean_tests {
 
     #[test]
     fn boolean_refuses_null() {
-        // `null` never reaches validation: it does not decode to a FieldValue.
-        assert!(serde_json::from_str::<FieldValue>("null").is_err());
+        // `null` decodes to `FieldValue::Null` (a missing value) and a boolean
+        // field refuses it like any other non-boolean value.
+        let v: FieldValue = serde_json::from_str("null").unwrap();
+        assert!(matches!(v, FieldValue::Null));
+        let err = validate_boolean_value(&v, "flag").expect_err("null is refused on a boolean");
+        assert!(err.to_string().contains("null"), "{err}");
     }
 
     #[test]
