@@ -147,6 +147,20 @@ impl<'a> Cursor<'a> {
             _ => bail!("expected CBOR number"),
         }
     }
+    /// True when the next value is a CBOR boolean (major 7, simple value 20 or 21).
+    pub(super) fn is_boolean(&mut self) -> Result<bool> {
+        let head = self.peek_tagged()?;
+        Ok(head.major == 7 && (head.ai == 20 || head.ai == 21))
+    }
+    /// A CBOR boolean: simple value 20 is false, 21 is true. They have no argument bytes.
+    pub(super) fn boolean(&mut self) -> Result<bool> {
+        let head = self.tagged()?;
+        match (head.major, head.ai) {
+            (7, 20) => Ok(false),
+            (7, 21) => Ok(true),
+            _ => bail!("expected CBOR boolean"),
+        }
+    }
     /// A CBOR integer (major 0 or 1) as a field value, with the rule of
     /// `decode_integer`: magnitude above 2^53 and fits `i64` is `Int64`, any
     /// other integer is `Number` exactly as [`Cursor::number`] reads it.

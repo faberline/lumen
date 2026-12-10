@@ -10,8 +10,8 @@ use crate::ingest::domain::wal_record::{
 };
 use crate::ingest::infrastructure::wal::{
     WAL_FAST_INDEX, WAL_FAST_INDEX_VERSIONED, WAL_FAST_MAGIC, WAL_FAST_TRUNCATE_DOCS,
-    WAL_FAST_UNINDEX_DOCS, WAL_VALUE_INT64, WAL_VALUE_NUMBER, WAL_VALUE_NUMBER_LIST,
-    WAL_VALUE_STRING, WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
+    WAL_FAST_UNINDEX_DOCS, WAL_VALUE_BOOL, WAL_VALUE_INT64, WAL_VALUE_NUMBER,
+    WAL_VALUE_NUMBER_LIST, WAL_VALUE_STRING, WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
 };
 use crate::shared_kernel::log_entry::RaftLogEntry;
 use crate::shared_kernel::types::document::{
@@ -109,11 +109,9 @@ impl WalRecord {
                     out.write_all(&[WAL_VALUE_INT64])?;
                     out.write_all(&value.to_le_bytes())?;
                 }
-                FieldValue::Bool(_) => {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "WAL encode of a boolean value is not supported yet",
-                    ));
+                FieldValue::Bool(value) => {
+                    out.write_all(&[WAL_VALUE_BOOL])?;
+                    out.write_all(&[u8::from(*value)])?;
                 }
                 FieldValue::Null => {
                     return Err(std::io::Error::new(
@@ -191,16 +189,6 @@ impl WalRecord {
             "WAL v{} is reserved for fast control records",
             WAL_CONTROL_FORMAT_VERSION
         );
-        // The fast encoder has no boolean tag yet; without this check
-        // the CBOR fallback would write the value silently.
-        if let RaftLogEntry::Index { req, .. } = &self.entry {
-            anyhow::ensure!(
-                !req.items
-                    .iter()
-                    .any(|item| matches!(item.value, FieldValue::Bool(_))),
-                "WAL encode of a boolean value is not supported yet"
-            );
-        }
         if let Some(bytes) = self.encode_fast_index() {
             return Ok(bytes);
         }
@@ -269,7 +257,11 @@ impl WalRecord {
                     bytes.push(WAL_VALUE_INT64);
                     bytes.extend_from_slice(&n.to_le_bytes());
                 }
-                FieldValue::Bool(_) | FieldValue::Null => return None,
+                FieldValue::Bool(value) => {
+                    bytes.push(WAL_VALUE_BOOL);
+                    bytes.push(u8::from(*value));
+                }
+                FieldValue::Null => return None,
                 FieldValue::Vector(v) => {
                     bytes.push(WAL_VALUE_VECTOR);
                     put_u32(&mut bytes, v.len())?;

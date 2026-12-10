@@ -245,6 +245,27 @@ mod tests {
     }
 
     #[test]
+    fn staged_record_with_bool_round_trips() {
+        let record = WalRecord::new(RaftLogEntry::Index {
+            collection_id: "orders".into(),
+            req: IndexRequest {
+                request_id: None,
+                items: vec![IndexItem {
+                    external_id: "a".into(),
+                    field: "flag".into(),
+                    value: FieldValue::Bool(true),
+                    version: None,
+                }],
+            },
+        });
+        let decoded = decode(&encode(&record)).unwrap();
+        let RaftLogEntry::Index { req, .. } = decoded.entry else {
+            panic!("expected index record");
+        };
+        assert!(matches!(req.items[0].value, FieldValue::Bool(true)));
+    }
+
+    #[test]
     fn staged_record_number_list_is_kept() {
         let record = WalRecord::new(RaftLogEntry::Index {
             collection_id: "orders".into(),

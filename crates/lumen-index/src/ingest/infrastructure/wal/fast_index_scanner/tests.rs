@@ -190,6 +190,30 @@ fn fast_index_value_is_missing_only_for_an_empty_list() {
 }
 
 #[test]
+fn bool_item_is_not_missing_and_has_no_number() {
+    let bytes = WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: IndexRequest {
+            request_id: None,
+            items: vec![IndexItem {
+                external_id: "one".into(),
+                field: "flag".into(),
+                value: FieldValue::Bool(false),
+                version: None,
+            }],
+        },
+    })
+    .encode()
+    .unwrap();
+    let scanner = FastIndexScanner::parse(&bytes).unwrap();
+    let items: Vec<_> = scanner.items().collect();
+    assert_eq!(items.len(), 1);
+    assert!(matches!(items[0].value, FastIndexValue::Bool(false)));
+    assert!(!items[0].value.is_missing());
+    assert!(items[0].value.as_number().is_none());
+}
+
+#[test]
 fn scanner_reads_int64_and_keeps_small_integers_as_number() {
     let bytes = WalRecord::new(RaftLogEntry::Index {
         collection_id: "docs".into(),
