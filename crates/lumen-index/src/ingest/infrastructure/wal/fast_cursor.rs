@@ -3,7 +3,7 @@
 use anyhow::{anyhow, Result};
 
 use crate::ingest::infrastructure::wal::{
-    WAL_VALUE_INT64, WAL_VALUE_NUMBER, WAL_VALUE_NUMBER_LIST, WAL_VALUE_STRING,
+    WAL_VALUE_BOOL, WAL_VALUE_INT64, WAL_VALUE_NUMBER, WAL_VALUE_NUMBER_LIST, WAL_VALUE_STRING,
     WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
 };
 use crate::shared_kernel::types::document::FieldValue;
@@ -73,6 +73,15 @@ impl<'a> FastCursor<'a> {
         Ok(i64::from_le_bytes(raw))
     }
 
+    /// One payload byte: 0 is false, 1 is true, any other byte is an error.
+    fn read_bool(&mut self) -> Result<bool> {
+        match self.read_u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            other => Err(anyhow!("invalid WAL fast boolean byte {other}")),
+        }
+    }
+
     pub(super) fn read_u64(&mut self) -> Result<u64> {
         let mut raw = [0u8; 8];
         raw.copy_from_slice(self.read_exact(8)?);
@@ -92,6 +101,7 @@ impl<'a> FastCursor<'a> {
             WAL_VALUE_STRING => Ok(FieldValue::String(self.read_string()?)),
             WAL_VALUE_NUMBER => Ok(FieldValue::Number(self.read_f64()?)),
             WAL_VALUE_INT64 => Ok(FieldValue::Int64(self.read_i64()?)),
+            WAL_VALUE_BOOL => Ok(FieldValue::Bool(self.read_bool()?)),
             WAL_VALUE_VECTOR => {
                 let len = self.read_u32()? as usize;
                 let mut v = Vec::with_capacity(len);
