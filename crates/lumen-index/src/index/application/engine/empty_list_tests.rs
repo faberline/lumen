@@ -352,3 +352,168 @@ fn validate_value_still_rejects_an_empty_vector_on_a_vector_field() {
     let fi = state.collections.get("c").unwrap().fields.get("v").unwrap();
     assert!(validate_value(fi, &FieldValue::Vector(vec![]), "v").is_err());
 }
+
+/// A JSON `null` is a missing value on the five list types: an index write of a `null` on a
+/// fresh document succeeds and indexes nothing for the field.
+fn null_index_on_fresh_doc_is_missing(ty: FieldType) {
+    let e = Engine::new();
+    e.create_collection("c", schema_of(ty)).unwrap();
+    e.index(
+        "c",
+        IndexRequest {
+            items: vec![
+                item("d", "f", FieldValue::Null),
+                item("d", "k", FieldValue::String("x".into())),
+            ],
+            request_id: None,
+        },
+    )
+    .unwrap();
+    assert!(present(&e, ty).is_empty());
+    assert_eq!(present_k(&e), ["d"]);
+}
+
+/// A `null` index write keeps the stored value, the same as an empty list.
+fn null_index_keeps_the_old_value(ty: FieldType) {
+    let e = Engine::new();
+    e.create_collection("c", schema_of(ty)).unwrap();
+    e.index(
+        "c",
+        IndexRequest {
+            items: vec![item("d", "f", sample(ty))],
+            request_id: None,
+        },
+    )
+    .unwrap();
+    e.index(
+        "c",
+        IndexRequest {
+            items: vec![item("d", "f", FieldValue::Null)],
+            request_id: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(present(&e, ty), ["d"]);
+}
+
+/// A `null` replace treats the field as omitted, the same as an empty list.
+fn replace_null_drops_the_field(ty: FieldType) {
+    let e = Engine::new();
+    e.create_collection("c", schema_of(ty)).unwrap();
+    let mut fields = BTreeMap::new();
+    fields.insert("k".into(), FieldValue::String("x".into()));
+    fields.insert("f".into(), sample(ty));
+    replace_d(&e, fields);
+    assert_eq!(present(&e, ty), ["d"]);
+
+    let mut fields = BTreeMap::new();
+    fields.insert("k".into(), FieldValue::String("x".into()));
+    fields.insert("f".into(), FieldValue::Null);
+    let results = replace_d(&e, fields);
+    assert!(
+        matches!(results[0], ReplaceDocResult::Ok { .. }),
+        "{results:?}"
+    );
+    assert!(present(&e, ty).is_empty());
+    assert_eq!(present_k(&e), ["d"]);
+}
+
+#[test]
+fn null_is_missing_keyword_index() {
+    null_index_on_fresh_doc_is_missing(FieldType::Keyword);
+    null_index_keeps_the_old_value(FieldType::Keyword);
+}
+
+#[test]
+fn null_is_missing_number_index() {
+    null_index_on_fresh_doc_is_missing(FieldType::Number);
+    null_index_keeps_the_old_value(FieldType::Number);
+}
+
+#[test]
+fn null_is_missing_set_index() {
+    null_index_on_fresh_doc_is_missing(FieldType::Set);
+    null_index_keeps_the_old_value(FieldType::Set);
+}
+
+#[test]
+fn null_is_missing_text_index() {
+    null_index_on_fresh_doc_is_missing(FieldType::Text);
+    null_index_keeps_the_old_value(FieldType::Text);
+}
+
+#[test]
+fn null_is_missing_hash_index() {
+    null_index_on_fresh_doc_is_missing(FieldType::Hash);
+    null_index_keeps_the_old_value(FieldType::Hash);
+}
+
+#[test]
+fn null_is_missing_keyword_replace() {
+    replace_null_drops_the_field(FieldType::Keyword);
+}
+
+#[test]
+fn null_is_missing_number_replace() {
+    replace_null_drops_the_field(FieldType::Number);
+}
+
+#[test]
+fn null_is_missing_set_replace() {
+    replace_null_drops_the_field(FieldType::Set);
+}
+
+#[test]
+fn null_is_missing_text_replace() {
+    replace_null_drops_the_field(FieldType::Text);
+}
+
+#[test]
+fn null_is_missing_hash_replace() {
+    replace_null_drops_the_field(FieldType::Hash);
+}
+
+/// A `null` on a vector field is still refused, and the message names the value kind `null`.
+#[test]
+fn null_on_vector_field_is_refused() {
+    let mut fields = BTreeMap::new();
+    fields.insert(
+        "v".into(),
+        FieldSpec {
+            field_type: FieldType::Vector,
+            analyzer: None,
+            multi: None,
+            dim: Some(3),
+            metric: Some(VectorMetric::Cosine),
+            backend: Some(VectorBackend::HnswCpu),
+            quantize: None,
+            precision: None,
+            scale: None,
+            facetable: false,
+        },
+    );
+    let e = Engine::new();
+    e.create_collection("c", CreateCollectionRequest { fields })
+        .unwrap();
+    let state = e.state.read().unwrap();
+    let fi = state.collections.get("c").unwrap().fields.get("v").unwrap();
+    let err = validate_value(fi, &FieldValue::Null, "v").expect_err("null on vector is refused");
+    assert!(format!("{err:#}").contains("null"), "{err:#}");
+}
+
+/// Negative control: a real non-null value is still indexed and found after `null` support.
+#[test]
+fn non_null_value_still_indexed_after_null_support() {
+    let e = Engine::new();
+    e.create_collection("c", schema_of(FieldType::Keyword))
+        .unwrap();
+    e.index(
+        "c",
+        IndexRequest {
+            items: vec![item("d", "f", FieldValue::String("a".into()))],
+            request_id: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(present(&e, FieldType::Keyword), ["d"]);
+}

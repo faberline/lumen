@@ -178,6 +178,7 @@ fn value(field_value: &FieldValue) -> Result<usize, RecordRamError> {
         FieldValue::Number(_) => Ok(0),
         FieldValue::Int64(_) => Ok(0),
         FieldValue::Bool(_) => Ok(0),
+        FieldValue::Null => Ok(0),
         FieldValue::Vector(values) => vec(values),
         FieldValue::NumberList(values) => vec(values),
         FieldValue::StringList(values) => {

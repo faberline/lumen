@@ -437,7 +437,10 @@ fn bool_json_decodes_to_field_value_bool() {
         serde_json::from_str::<FieldValue>("0"),
         Ok(FieldValue::Number(_))
     ));
-    assert!(serde_json::from_str::<FieldValue>("null").is_err());
+    assert!(matches!(
+        serde_json::from_str::<FieldValue>("null"),
+        Ok(FieldValue::Null)
+    ));
     // A bool inside an array stays refused.
     assert!(serde_json::from_str::<FieldValue>("[true]").is_err());
 }
@@ -637,6 +640,17 @@ fn vector_field_value_keeps_its_f32_form() {
     ));
     let s = FieldValue::String("a".to_string());
     assert!(matches!(s.vector_form(), std::borrow::Cow::Borrowed(_)));
+}
+
+#[test]
+fn field_value_null_round_trips_json() {
+    let v: FieldValue = serde_json::from_str("null").unwrap();
+    assert!(matches!(v, FieldValue::Null));
+    assert_eq!(serde_json::to_string(&FieldValue::Null).unwrap(), "null");
+    assert!(FieldValue::Null.is_missing());
+    // Negative control: missing handling does not swallow real values.
+    assert!(!FieldValue::Number(0.0).is_missing());
+    assert!(!FieldValue::String(String::new()).is_missing());
 }
 
 #[test]

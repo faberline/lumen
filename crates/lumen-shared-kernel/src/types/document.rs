@@ -71,6 +71,9 @@ pub enum FieldValue {
     Int64(i64),
     /// A JSON boolean. Only a boolean field accepts it.
     Bool(bool),
+    /// A JSON `null`: the field is missing. Keep this the LAST variant: under
+    /// `serde(untagged)` a unit variant matches only `null`.
+    Null,
 }
 
 /// Largest magnitude an integer may have and still decode as `Number(f64)`.
@@ -144,8 +147,16 @@ impl<'de> Deserialize<'de> for FieldValue {
 
             fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
                 formatter.write_str(
-                    "a string, number, boolean, or homogeneous array of strings or numbers",
+                    "a string, number, boolean, null, or homogeneous array of strings or numbers",
                 )
+            }
+
+            fn visit_unit<E: de::Error>(self) -> Result<FieldValue, E> {
+                Ok(FieldValue::Null)
+            }
+
+            fn visit_none<E: de::Error>(self) -> Result<FieldValue, E> {
+                Ok(FieldValue::Null)
             }
 
             fn visit_str<E: de::Error>(self, value: &str) -> Result<FieldValue, E> {
@@ -208,12 +219,13 @@ impl<'de> Deserialize<'de> for FieldValue {
 }
 
 impl FieldValue {
-    /// True for an empty list (`[]`), which a write treats as "no value".
+    /// True for an empty list (`[]`) and for `null`, which a write treats as "no value".
     pub fn is_missing(&self) -> bool {
         match self {
             FieldValue::Vector(v) => v.is_empty(),
             FieldValue::NumberList(v) => v.is_empty(),
             FieldValue::StringList(v) => v.is_empty(),
+            FieldValue::Null => true,
             FieldValue::String(_)
             | FieldValue::Number(_)
             | FieldValue::Int64(_)

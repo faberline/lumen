@@ -90,6 +90,7 @@ pub fn parse_decimal_value(
         FieldValue::StringList(_) => Err(DecimalError::NotAString("string list")),
         FieldValue::Int64(_) => Err(DecimalError::NotAString("integer")),
         FieldValue::Bool(_) => Err(DecimalError::NotAString("boolean")),
+        FieldValue::Null => Err(DecimalError::NotAString("null")),
     }
 }
 

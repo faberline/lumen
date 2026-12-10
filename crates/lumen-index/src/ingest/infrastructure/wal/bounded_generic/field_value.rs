@@ -98,8 +98,16 @@ impl<'de> Deserialize<'de> for WireFieldValue {
 
             fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
                 formatter.write_str(
-                    "a string, number, boolean, or homogeneous array of strings or numbers",
+                    "a string, number, boolean, null, or homogeneous array of strings or numbers",
                 )
+            }
+
+            fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(WireFieldValue(FieldValue::Null))
+            }
+
+            fn visit_none<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(WireFieldValue(FieldValue::Null))
             }
 
             fn visit_str<E: de::Error>(self, value: &str) -> std::result::Result<Self::Value, E> {
