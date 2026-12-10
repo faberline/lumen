@@ -95,6 +95,7 @@ mod merge_cleanup_checkpoint_serialization;
 mod migrate_collection_schema;
 mod migrate_fixture_matrix;
 mod migrate_search_request;
+mod missing_values_e2e;
 mod native_committed_capacity_progress;
 mod native_oversized_committed_apply;
 mod native_oversized_committed_replace;
