@@ -12,8 +12,8 @@ use tempfile::NamedTempFile;
 
 use super::{
     borrowed_replace_scanner::{BorrowedReplaceScanner, BorrowedReplaceValue},
-    WAL_FAST_INDEX, WAL_FAST_MAGIC, WAL_VALUE_INT64, WAL_VALUE_NUMBER, WAL_VALUE_STRING,
-    WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
+    WAL_FAST_INDEX, WAL_FAST_MAGIC, WAL_VALUE_BOOL, WAL_VALUE_INT64, WAL_VALUE_NUMBER,
+    WAL_VALUE_STRING, WAL_VALUE_STRING_LIST, WAL_VALUE_VECTOR,
 };
 use crate::ingest::domain::wal_record::WAL_FORMAT_VERSION;
 
@@ -99,6 +99,10 @@ impl<'a> BorrowedReplaceSpool<'a> {
                         BorrowedReplaceValue::Int64(value) => {
                             out.write_all(&[WAL_VALUE_INT64])?;
                             out.write_all(&value.to_le_bytes())?;
+                        }
+                        BorrowedReplaceValue::Bool(value) => {
+                            out.write_all(&[WAL_VALUE_BOOL])?;
+                            out.write_all(&[u8::from(value)])?;
                         }
                         BorrowedReplaceValue::Vector(values) => {
                             out.write_all(&[WAL_VALUE_VECTOR])?;
@@ -288,6 +292,35 @@ mod tests {
         let items: Vec<_> = fast.items().collect();
         assert_eq!(items.len(), 1);
         assert!(matches!(items[0].value, FastIndexValue::Int64(i64::MAX)));
+    }
+
+    #[test]
+    fn spool_writes_bool_with_the_bool_tag() {
+        let bytes = cbor(&WalRecord {
+            version: 1,
+            entry: RaftLogEntry::ReplaceDocs {
+                collection_id: "docs".into(),
+                req: ReplaceDocsRequest {
+                    docs: vec![ReplaceDocItem {
+                        external_id: "one".into(),
+                        version: None,
+                        fields: BTreeMap::from([
+                            ("flag".into(), FieldValue::Bool(true)),
+                            ("off".into(), FieldValue::Bool(false)),
+                        ]),
+                    }],
+                },
+            },
+        });
+        let scanner = BorrowedReplaceScanner::scan(&bytes, |_| Ok(()))
+            .unwrap()
+            .unwrap();
+        let spool = BorrowedReplaceSpool::prepare(&scanner, |_| Ok(())).unwrap();
+        let fast = FastIndexScanner::parse(spool.bytes()).unwrap();
+        let items: Vec<_> = fast.items().collect();
+        assert_eq!(items.len(), 2);
+        assert!(matches!(items[0].value, FastIndexValue::Bool(true)));
+        assert!(matches!(items[1].value, FastIndexValue::Bool(false)));
     }
 
     #[test]

@@ -72,7 +72,9 @@ const WAL_VALUE_NUMBER: u8 = 2;
 const WAL_VALUE_VECTOR: u8 = 3;
 const WAL_VALUE_STRING_LIST: u8 = 4;
 const WAL_VALUE_INT64: u8 = 5;
-/// A `NumberList` (exact f64). Tag 6 is reserved for `WAL_VALUE_BOOL` (#646).
+/// A `Bool`: one byte, 0 for false and 1 for true (#646).
+const WAL_VALUE_BOOL: u8 = 6;
+/// A `NumberList` (exact f64).
 const WAL_VALUE_NUMBER_LIST: u8 = 7;
 
 #[cfg(test)]

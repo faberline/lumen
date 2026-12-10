@@ -366,6 +366,38 @@ fn bounded_preflight_rejects_break_bad_chunks_and_the_257th_container() {
 }
 
 #[test]
+fn scanner_reads_a_cbor_boolean_field() {
+    let record = WalRecord {
+        version: 1,
+        entry: RaftLogEntry::ReplaceDocs {
+            collection_id: "docs".into(),
+            req: ReplaceDocsRequest {
+                docs: vec![ReplaceDocItem {
+                    external_id: "first".into(),
+                    version: None,
+                    fields: BTreeMap::from([("flag".into(), FieldValue::Bool(true))]),
+                }],
+            },
+        },
+    };
+    let bytes = cbor(&record);
+    let scanner = BorrowedReplaceScanner::scan(&bytes, |_| Ok(()))
+        .unwrap()
+        .unwrap();
+    let fields: BTreeMap<&str, BorrowedReplaceValue<'_>> = scanner
+        .docs()
+        .next()
+        .unwrap()
+        .fields()
+        .map(|field| (field.name(), field.value()))
+        .collect();
+    assert!(matches!(
+        fields.get("flag"),
+        Some(BorrowedReplaceValue::Bool(true))
+    ));
+}
+
+#[test]
 fn cbor_integers_above_2_pow_53_become_int64() {
     let record = WalRecord {
         version: 1,
