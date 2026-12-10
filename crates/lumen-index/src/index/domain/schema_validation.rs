@@ -84,6 +84,7 @@ pub(in crate::index) fn value_kind(v: &FieldValue) -> &'static str {
         FieldValue::Number(_) => "number",
         FieldValue::Int64(_) => "int64",
         FieldValue::Bool(_) => "boolean",
+        FieldValue::Null => "null",
         FieldValue::Vector(_) | FieldValue::NumberList(_) => "f32[]",
         FieldValue::StringList(_) => "string[]",
     }

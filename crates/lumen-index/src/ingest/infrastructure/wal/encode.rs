@@ -20,7 +20,17 @@ use crate::shared_kernel::types::document::{
 
 impl WalRecord {
     pub(crate) fn is_fast_index_wire(&self) -> bool {
-        self.version == WAL_FORMAT_VERSION && matches!(&self.entry, RaftLogEntry::Index { .. })
+        if self.version != WAL_FORMAT_VERSION {
+            return false;
+        }
+        match &self.entry {
+            // A `null` has no fast-wire tag: such a record takes the generic encoding.
+            RaftLogEntry::Index { req, .. } => !req
+                .items
+                .iter()
+                .any(|item| matches!(item.value, FieldValue::Null)),
+            _ => false,
+        }
     }
 
     /// Stream the frozen fast Index wire format. This writes no aggregate
@@ -103,6 +113,12 @@ impl WalRecord {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
                         "WAL encode of a boolean value is not supported yet",
+                    ));
+                }
+                FieldValue::Null => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "fast WAL cannot carry a null value",
                     ));
                 }
                 FieldValue::Vector(values) => {
@@ -253,7 +269,7 @@ impl WalRecord {
                     bytes.push(WAL_VALUE_INT64);
                     bytes.extend_from_slice(&n.to_le_bytes());
                 }
-                FieldValue::Bool(_) => return None,
+                FieldValue::Bool(_) | FieldValue::Null => return None,
                 FieldValue::Vector(v) => {
                     bytes.push(WAL_VALUE_VECTOR);
                     put_u32(&mut bytes, v.len())?;
@@ -337,6 +353,7 @@ fn estimate_fast_index_len(collection_id: &str, req: &IndexRequest, versioned: b
             FieldValue::String(s) => len += 4 + s.len(),
             FieldValue::Number(_) | FieldValue::Int64(_) => len += 8,
             FieldValue::Bool(_) => len += 1,
+            FieldValue::Null => {}
             FieldValue::Vector(v) => len += 4 + v.len() * 4,
             FieldValue::NumberList(v) => len += 4 + v.len() * 8,
             FieldValue::StringList(values) => {

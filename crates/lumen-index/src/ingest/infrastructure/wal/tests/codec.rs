@@ -522,3 +522,42 @@ fn wal_encode_of_a_boolean_returns_the_explicit_error() {
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn null_value_index_record_round_trips() {
+    use crate::shared_kernel::types::document::IndexItem as Item;
+    let rec = WalRecord::new(RaftLogEntry::Index {
+        collection_id: "docs".into(),
+        req: IndexRequest {
+            request_id: None,
+            items: vec![Item {
+                external_id: "doc-1".into(),
+                field: "title".into(),
+                value: FieldValue::Null,
+                version: None,
+            }],
+        },
+    });
+    let bytes = rec.encode().unwrap();
+    // A null is not on the fast path: the record uses the generic encoding.
+    assert!(!bytes.starts_with(WAL_FAST_MAGIC));
+    assert!(!rec.is_fast_index_wire());
+
+    let back = WalRecord::decode(&bytes).unwrap();
+    let RaftLogEntry::Index { collection_id, req } = back.entry else {
+        panic!("expected index record");
+    };
+    assert_eq!(collection_id, "docs");
+    assert_eq!(req.items.len(), 1);
+    assert!(matches!(req.items[0].value, FieldValue::Null));
+}
+
+#[test]
+fn generic_cbor_decodes_null_field_value() {
+    use crate::ingest::infrastructure::wal::bounded_generic::field_value::WireFieldValue;
+    // CBOR `null` is the single byte 0xf6.
+    let wire: WireFieldValue = ciborium::de::from_reader(&[0xf6u8][..]).unwrap();
+    assert!(matches!(wire.0, FieldValue::Null));
+    let value: FieldValue = ciborium::de::from_reader(&[0xf6u8][..]).unwrap();
+    assert!(matches!(value, FieldValue::Null));
+}

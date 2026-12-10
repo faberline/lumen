@@ -640,6 +640,17 @@ fn vector_field_value_keeps_its_f32_form() {
 }
 
 #[test]
+fn field_value_null_round_trips_json() {
+    let v: FieldValue = serde_json::from_str("null").unwrap();
+    assert!(matches!(v, FieldValue::Null));
+    assert_eq!(serde_json::to_string(&FieldValue::Null).unwrap(), "null");
+    assert!(FieldValue::Null.is_missing());
+    // Negative control: missing handling does not swallow real values.
+    assert!(!FieldValue::Number(0.0).is_missing());
+    assert!(!FieldValue::String(String::new()).is_missing());
+}
+
+#[test]
 fn empty_array_stays_vector_and_is_missing() {
     let v: FieldValue = serde_json::from_str("[]").unwrap();
     assert!(matches!(&v, FieldValue::Vector(x) if x.is_empty()));
